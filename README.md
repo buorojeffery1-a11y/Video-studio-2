@@ -9,3 +9,6 @@
 ### Required platform setup before direct publishing
 
 Create official developer apps and configure OAuth credentials for each service. Keep all client secrets and refresh tokens server-side only; do not add them to `NEXT_PUBLIC_*` variables or commit them to GitHub. Instagram publishing requires a Business or Creator account and Meta permissions; Facebook publishing targets Pages; TikTok direct posting requires Content Posting API approval; YouTube uploads require OAuth and YouTube Data API access. Platform review and account eligibility can limit publishing.
+
+
+The Social Media Hub also supports saving authenticated per-platform post drafts in social_posts; these are private to the signed-in user. It does not publish until official OAuth credentials and provider publishing integrations are installed.
