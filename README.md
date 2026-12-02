@@ -2,20 +2,27 @@
 
 An AI-powered video creation workspace designed to bring generation, creative planning, and editing into one place.
 
-## Planned capabilities
-- Text-to-video and image-to-video generation through configured providers
-- AI-assisted scripts, prompts, and storyboards
-- Project library and generation history
-- Video assembly and editing workflows
-- Provider usage tracking and budget controls
+## Current build
+- Responsive dashboard and creation workspace
+- Text-to-video, image-to-video, and video-restyle mode selection UI
+- Prompt entry, aspect-ratio and duration controls
+- Provider status placeholders for Agnes AI, Hugging Face, and BytePlus
+- Clear setup states: no provider is claimed to be live until connected and tested
 
-## Initial architecture
-- Next.js and TypeScript frontend
-- Supabase for authentication, database, and storage
-- Server-side provider adapters for Agnes AI, Hugging Face, and BytePlus
-- FFmpeg-based processing where a suitable worker environment is available
+## Stack
+- Next.js 14 / React 18 / TypeScript
+- Tailwind CSS
+- Supabase is planned for authentication, database, and storage
+- Server-side provider adapters are planned for generation APIs
+
+## Run locally
+1. Install Node.js 20 or newer.
+2. Run `npm install`.
+3. Run `npm run dev`.
+4. Open `http://localhost:3000`.
+
+## Security
+Never commit API keys, access tokens, service-role keys, or passwords. Provider credentials must be stored in server-side environment variables or a secrets manager.
 
 ## Important
-Generation features must be connected to verified provider endpoints and tested before being presented as working. API keys must remain server-side and must never be committed to this repository.
-
-This repository is the starting point; planned capabilities are not yet implemented.
+This is the initial frontend foundation. Video generation, authentication, project persistence, and export are not yet implemented. Each provider endpoint, model, quota, and cost must be verified before enabling live generation.
