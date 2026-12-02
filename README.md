@@ -1,40 +1,23 @@
 # AI Video Studio
 
-An AI-powered video creation workspace designed to bring generation, creative planning, and editing into one place.
-
-## Current build
-- Responsive dashboard and creation workspace
-- Text-to-video, image-to-video, and video-restyle mode selection UI
-- Prompt entry, aspect-ratio and duration controls
-- Dedicated Supabase project for Video Studio (separate from KoraTales)
-- Supabase browser client setup and environment template
-- User profiles, projects, generation jobs, and media asset tables
-- Row Level Security policies for user-owned data
-- Private Storage bucket for uploaded media
-- Provider status placeholders; no provider is claimed live until connected and tested
-
-## Stack
-- Next.js 14 / React 18 / TypeScript
-- Tailwind CSS
-- Supabase Auth, Postgres, and Storage
-- Server-side provider adapters planned for generation APIs
+A responsive AI video creation workspace built with Next.js, React, TypeScript, Tailwind CSS and Supabase.
 
 ## Supabase setup
-1. Copy `.env.example` to `.env.local`.
-2. Set `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` using the publishable key from the Video Studio Supabase project.
-3. Install dependencies with `npm install`.
-4. Run `npm run dev`.
 
-The Supabase project URL is already set in the example file. Never use a service-role or secret key in browser code.
+The app uses the dedicated Video Studio Supabase project, not the KoraTales project.
 
-## Run locally
-1. Install Node.js 20 or newer.
-2. Run `npm install`.
-3. Run `npm run dev`.
-4. Open `http://localhost:3000`.
+1. Copy `.env.example` to `.env.local` for local development.
+2. Set `NEXT_PUBLIC_SUPABASE_URL` to the Video Studio project URL.
+3. Set `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` to the project's publishable key (the `sb_publishable_...` key).
+4. In Netlify, add those same two variables under **Site configuration → Environment variables**, then trigger a new deploy.
+5. In Supabase Authentication → URL Configuration, set the Site URL to your deployed website URL and add that URL plus its preview URL to Redirect URLs.
 
-## Security
-Never commit API keys, access tokens, service-role keys, or passwords. Provider credentials must be stored in server-side environment variables or a secrets manager.
+Only the publishable key belongs in browser environment variables. Never put a Supabase secret/service-role key in the frontend, GitHub, or a `NEXT_PUBLIC_` variable.
 
-## Important
-The database and private media bucket are provisioned. The frontend environment still needs its publishable key configured on the development/deployment platform. Authentication screens, project persistence UI, video generation, and export are not yet implemented. Each provider endpoint, model, quota, and cost must be verified before enabling live generation.
+## Authentication
+
+The app includes Supabase email/password sign-up, sign-in, session persistence and sign-out. If email confirmation is enabled in Supabase Auth, new users must confirm their email before signing in.
+
+## Current scope
+
+The dashboard and authentication are being built in stages. Video provider integrations are not active until each provider endpoint and quota has been verified and tested.
