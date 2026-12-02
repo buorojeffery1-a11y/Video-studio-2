@@ -6,16 +6,17 @@ import {
   Check, ChevronDown, CircleHelp, Clapperboard, Clock3, Film, FolderOpen,
   Gauge, Image as ImageIcon, Layers3, LayoutDashboard, Menu, MessageSquareText,
   MoreHorizontal, Play, Plus, Search, Settings2, ShieldCheck, Sparkles,
-  WandSparkles, X, Zap
+  WandSparkles, X, Zap, Send
 } from "lucide-react";
 
 type Mode = "Text to video" | "Image to video" | "Video restyle";
-type NavItem = "Overview" | "Create video" | "Auto Edit" | "My projects" | "AI assistant" | "Model hub" | "Settings";
+type NavItem = "Overview" | "Create video" | "Auto Edit" | "Social Media" | "My projects" | "AI assistant" | "Model hub" | "Settings";
 
 const navItems: { label: NavItem; icon: typeof LayoutDashboard }[] = [
   { label: "Overview", icon: LayoutDashboard },
   { label: "Create video", icon: Clapperboard },
   { label: "Auto Edit", icon: Film },
+  { label: "Social Media", icon: Send },
   { label: "My projects", icon: FolderOpen },
   { label: "AI assistant", icon: WandSparkles },
   { label: "Model hub", icon: Layers3 },
@@ -35,6 +36,7 @@ export default function Home() {
     setActiveNav(item);
     setShowMobileNav(false);
     if (item === "Auto Edit") { window.location.href = "/editor"; return; }
+    if (item === "Social Media") { window.location.href = "/social"; return; }
     if (item === "Create video") document.getElementById("create")?.scrollIntoView({ behavior: "smooth" });
     else if (item !== "Overview") setNotice(item + " workspace is being prepared for the next build phase.");
     else setNotice("");
