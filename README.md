@@ -1,14 +1,25 @@
+# Video Studio
 
+## Live generation setup
 
-## Auto Edit and Social Media Hub
+The `/generate` page submits real asynchronous video-generation tasks through the authenticated Supabase Edge Function `video-generate`. API credentials remain server-side in Supabase Edge Function secrets.
 
-- `/editor` includes local clip ordering, trim points, caption burn-in, background audio mixing, browser-side WebM rendering, download, and optional private Supabase Storage persistence. Rendering uses the browser's MediaRecorder and Canvas capture APIs; keep the tab open. Long or high-resolution projects may exceed a phone browser's memory limits. The editor does not yet provide speech-to-text captions, true multi-track timeline editing, or cloud rendering.
-- `/social` explains the official account connection requirements for Instagram, Facebook Pages, TikTok, and YouTube. The publishing dashboard is not live until platform developer apps, OAuth redirect URLs, review/permissions, and server-side token storage are configured. Never collect social passwords.
-- Supabase migration `video_studio_storage_and_social_queue` creates a private `video-studio-media` bucket and owner-scoped `social_accounts` and `social_posts` tables.
+Add these secrets in Supabase Dashboard → Edge Functions → Secrets:
 
-### Required platform setup before direct publishing
+- `AGNES_API_KEY` (required for Agnes)
+- `AGNES_VIDEO_MODEL` (optional; defaults to `agnes-video-2.5-flash`)
+- `BYTEPLUS_API_KEY` (optional)
+- `BYTEPLUS_VIDEO_MODEL` (required to enable BytePlus; use the exact model ID enabled in your ModelArk account)
+- `BYTEPLUS_VIDEO_ENDPOINT` (optional; defaults to the Singapore ModelArk endpoint)
 
-Create official developer apps and configure OAuth credentials for each service. Keep all client secrets and refresh tokens server-side only; do not add them to `NEXT_PUBLIC_*` variables or commit them to GitHub. Instagram publishing requires a Business or Creator account and Meta permissions; Facebook publishing targets Pages; TikTok direct posting requires Content Posting API approval; YouTube uploads require OAuth and YouTube Data API access. Platform review and account eligibility can limit publishing.
+The generation function supports Agnes create + polling and BytePlus ModelArk create + polling. A provider account must have the selected model activated and quota. Each generation can consume quota or money. Hugging Face video models are not yet wired into the live job worker because the correct Inference Provider/model pairing must be selected and tested first.
 
+## Auto Edit and Social Media
 
-The Social Media Hub also supports saving authenticated per-platform post drafts in social_posts; these are private to the signed-in user. It does not publish until official OAuth credentials and provider publishing integrations are installed.
+- `/editor` provides browser-side editing/export to WebM. Large projects may exceed phone browser memory.
+- `/social` saves private post drafts. Actual OAuth and direct publishing for Instagram, Facebook Pages, TikTok and YouTube still require the user's developer apps, credentials, platform approvals and server-side token vault. Scheduled posting needs the OAuth connections and a scheduled worker/cron; it is not represented as active yet.
+- Never put provider API keys, OAuth client secrets, refresh tokens, or Supabase service-role keys in browser variables or source control.
+
+## Netlify
+
+Build command: `npm run build`. Use Netlify's Next.js runtime/plugin support. Public environment variables required by the browser are `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
