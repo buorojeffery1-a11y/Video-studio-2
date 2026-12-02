@@ -10,11 +10,12 @@ import {
 } from "lucide-react";
 
 type Mode = "Text to video" | "Image to video" | "Video restyle";
-type NavItem = "Overview" | "Create video" | "My projects" | "AI assistant" | "Model hub" | "Settings";
+type NavItem = "Overview" | "Create video" | "Auto Edit" | "My projects" | "AI assistant" | "Model hub" | "Settings";
 
 const navItems: { label: NavItem; icon: typeof LayoutDashboard }[] = [
   { label: "Overview", icon: LayoutDashboard },
   { label: "Create video", icon: Clapperboard },
+  { label: "Auto Edit", icon: Film },
   { label: "My projects", icon: FolderOpen },
   { label: "AI assistant", icon: WandSparkles },
   { label: "Model hub", icon: Layers3 },
@@ -33,6 +34,7 @@ export default function Home() {
   const chooseNav = (item: NavItem) => {
     setActiveNav(item);
     setShowMobileNav(false);
+    if (item === "Auto Edit") { window.location.href = "/editor"; return; }
     if (item === "Create video") document.getElementById("create")?.scrollIntoView({ behavior: "smooth" });
     else if (item !== "Overview") setNotice(item + " workspace is being prepared for the next build phase.");
     else setNotice("");
@@ -97,7 +99,7 @@ export default function Home() {
               <div>
                 <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-studio-teal/20 bg-studio-teal/[.07] px-3 py-1.5 text-[11px] font-medium text-studio-teal"><Sparkles size={13}/> THE CREATOR WORKSPACE</div>
                 <h1 className="text-3xl font-semibold tracking-tight sm:text-[38px]">Make something <span className="bg-gradient-to-r from-studio-teal to-studio-violet bg-clip-text text-transparent">remarkable.</span></h1>
-                <p className="mt-2 max-w-xl text-sm leading-6 text-[#929caf]">Turn ideas into videos with AI-assisted planning, generation and editing—all in one studio.</p>
+                <p className="mt-2 max-w-xl text-sm leading-6 text-[#929caf]">Turn ideas into videos with AI-assisted planning, generation and editingâall in one studio.</p>
               </div>
               <button onClick={() => chooseNav("Create video")} className="inline-flex items-center justify-center gap-2 rounded-xl bg-studio-teal px-4 py-3 text-sm font-semibold text-[#07120f] transition hover:brightness-110"><Plus size={17}/> New project</button>
             </div>
@@ -154,7 +156,7 @@ export default function Home() {
                       <div className="absolute left-5 top-5 rounded-md border border-white/10 bg-black/20 px-2 py-1 text-[9px] tracking-widest text-[#9da8bd]">LIVE PREVIEW</div>
                       <div className="text-center"><div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-studio-teal/20 bg-studio-teal/10 text-studio-teal"><Play size={20}/></div><div className="text-xs font-medium text-[#d5dbea]">Your video will appear here</div><div className="mt-1 text-[10px] text-[#768198]">Create a project to get started</div></div>
                     </div>
-                    <div className="mt-4 flex items-center justify-between text-[10px] text-[#758198]"><span>{aspect} · {duration}</span><span className="flex items-center gap-1"><Clock3 size={12}/> No preview yet</span></div>
+                    <div className="mt-4 flex items-center justify-between text-[10px] text-[#758198]"><span>{aspect} Â· {duration}</span><span className="flex items-center gap-1"><Clock3 size={12}/> No preview yet</span></div>
                   </div>
                 </div>
 
@@ -174,7 +176,7 @@ export default function Home() {
               <div className="mb-4 flex items-center justify-between"><div><div className="font-medium">Recent projects</div><div className="mt-1 text-xs text-studio-muted">Your latest creative work will show up here.</div></div><button onClick={() => chooseNav("My projects")} className="text-xs text-studio-teal">View all <ArrowRight size={13} className="ml-1 inline"/></button></div>
               <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-studio-line bg-[#0c1019] py-9 text-center"><div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-[#1a2231] text-[#8b97ac]"><FolderOpen size={19}/></div><div className="text-xs font-medium text-[#c4ccda]">No projects yet</div><div className="mt-1 text-[11px] text-[#778399]">Your saved projects and generated videos will appear here.</div></div>
             </div>
-            <footer className="mt-8 flex flex-col justify-between gap-2 border-t border-studio-line pt-5 text-[10px] text-[#69758b] sm:flex-row"><span>AI Video Studio · Early build</span><span className="flex items-center gap-1"><ShieldCheck size={12}/> Provider integrations are not active until tested.</span></footer>
+            <footer className="mt-8 flex flex-col justify-between gap-2 border-t border-studio-line pt-5 text-[10px] text-[#69758b] sm:flex-row"><span>AI Video Studio Â· Early build</span><span className="flex items-center gap-1"><ShieldCheck size={12}/> Provider integrations are not active until tested.</span></footer>
           </div>
         </section>
       </div>
