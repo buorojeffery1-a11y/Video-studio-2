@@ -1,0 +1,9 @@
+[build]
+  command = "npm run build"
+
+[build.environment]
+  # NEXT_PUBLIC_* values are inlined into the browser bundle by Next.js, and the
+  # Supabase project URL is public by design (it is also the fallback in
+  # lib/supabase/client.ts). It is stored as a secret in Netlify, so tell the
+  # secrets scanner not to fail the build when it finds it in the output.
+  SECRETS_SCAN_OMIT_KEYS = "NEXT_PUBLIC_SUPABASE_URL"
