@@ -2,29 +2,26 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 let browserClient: SupabaseClient | null = null;
 
-/**
- * Creates one browser-side Supabase client for the Video Studio project.
- * The project URL has a safe public fallback so Netlify does not need that
- * environment variable. Only a publishable (or legacy anon) key is accepted.
- * Never place a service-role/secret key here.
- */
+// This is a Supabase publishable key, designed to be used by browser clients.
+// Access to data is still controlled by the project's Row Level Security policies.
+const DEFAULT_SUPABASE_URL = "https://tehaawsgcujzudsfpoop.supabase.co";
+const DEFAULT_SUPABASE_PUBLISHABLE_KEY =
+  "sb_publishable_pRfZwn4PQFmkhbmtv34uIg_JNw9q9Kh";
+
 export function getSupabaseBrowserClient(): SupabaseClient {
-  const url =
-    process.env.NEXT_PUBLIC_SUPABASE_URL ||
-    "https://tehaawsgcujzudsfpoop.supabase.co";
-  const publishableKey =
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || DEFAULT_SUPABASE_URL;
+  const configuredKey =
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
-  if (
-    !publishableKey ||
-    publishableKey === "YOUR_SUPABASE_PUBLISHABLE_KEY" ||
-    publishableKey === "YOUR_SUPABASE_ANON_KEY"
-  ) {
-    throw new Error(
-      "Supabase public key is missing. Set NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY in your deployment environment."
-    );
-  }
+  // Ignore empty/example build placeholders and fall back to the project's
+  // public publishable key. Never use a service-role or secret key in a browser.
+  const publishableKey =
+    configuredKey &&
+    !configuredKey.toLowerCase().includes("placeholder") &&
+    !configuredKey.startsWith("YOUR_")
+      ? configuredKey
+      : DEFAULT_SUPABASE_PUBLISHABLE_KEY;
 
   if (!browserClient) {
     browserClient = createClient(url, publishableKey);
