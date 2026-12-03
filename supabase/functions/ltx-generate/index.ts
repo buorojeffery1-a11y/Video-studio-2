@@ -96,9 +96,10 @@ Deno.serve(async (req: Request) => {
         return reply({ ok: true, status: "completed", progress: 100, videoUrl: signed?.signedUrl || null });
       }
       if (!job.provider_task_id) return reply({ error: "This LTX job has not been submitted." }, 409);
+      const controller = new AbortController();
       const response = await fetch(`${SPACE}/gradio_api/call/run/${encodeURIComponent(job.provider_task_id)}`, {
         headers: { Authorization: `Bearer ${token}`, Accept: "text/event-stream" },
-        signal: AbortSignal.timeout(22000),
+        signal: controller.signal,
       });
       if (!response.ok || !response.body) return reply({ error: `LTX status request failed: HTTP ${response.status}` }, 502);
       const reader = response.body.getReader();
@@ -107,7 +108,13 @@ Deno.serve(async (req: Request) => {
       const deadline = Date.now() + 19000;
       try {
         while (Date.now() < deadline) {
-          const next = await reader.read();
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const next = await Promise.race([
+            reader.read(),
+            new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), Math.max(1, deadline - Date.now())); }),
+          ]);
+          if (timer) clearTimeout(timer);
+          if (!next) break;
           if (next.done) break;
           buffer += decoder.decode(next.value, { stream: true });
           const lines = buffer.split("\n");
@@ -124,6 +131,7 @@ Deno.serve(async (req: Request) => {
           if (completedData || providerError) break;
         }
       } finally {
+        controller.abort();
         try { await reader.cancel(); } catch { /* stream closed */ }
       }
       if (providerError) {
