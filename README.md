@@ -22,4 +22,6 @@ The generation function supports Agnes create + polling and BytePlus ModelArk cr
 
 ## Netlify
 
-Build command: `npm run build`. Use Netlify's Next.js runtime/plugin support. Public environment variables required by the browser are `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
+Build command: `npm run build`. Use Netlify's Next.js runtime/plugin support.
+
+The Supabase project URL and browser-safe publishable key have public fallbacks in `lib/supabase/client.ts`. Do not set `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` to the site URL; it must be a Supabase publishable key. Keep service-role keys and provider API secrets exclusively server-side.
