@@ -12,6 +12,8 @@ export default function GeneratePage(){
  const [ratio,setRatio]=useState("16:9");
  const [busy,setBusy]=useState(false);
  const [message,setMessage]=useState("Describe a video to generate with LTX-2.5.");
+ const [health,setHealth]=useState("");
+ const [checking,setChecking]=useState(false);
  const [job,setJob]=useState<Job|null>(null);
  const [videoUrl,setVideoUrl]=useState("");
  const [history,setHistory]=useState<Job[]>([]);
@@ -30,6 +32,18 @@ export default function GeneratePage(){
   if(initialAspect && ["16:9","9:16","1:1","4:3","3:4"].includes(initialAspect)) setRatio(initialAspect);
   if(initialDuration && ["4","5","6","8","10","12"].includes(initialDuration)) setDuration(initialDuration);
  },[]);
+ async function checkEngine(){
+  setChecking(true);setHealth("");
+  try{
+   const sb=getSupabaseBrowserClient();
+   const {data,error}=await sb.functions.invoke("ltx-health",{body:{}});
+   if(error)throw new Error(error.message||"Could not check the LTX connection.");
+   if(data?.error)throw new Error(data.error);
+   const modelNote=data?.modelAccess==="granted"?"Model access: confirmed.":data?.modelAccess==="restricted_or_license_not_accepted"?"Direct model access is restricted; the hosted Space may still work using its own model access.":"Model access: "+(data?.modelAccess||"unknown")+".";
+   setHealth((data?.tokenValid?"Hugging Face token: valid. ":"Hugging Face token: not verified. ")+(data?.spaceReachable?"LTX Space: reachable. ":"LTX Space: not reachable. ")+ "Runtime: "+(data?.spaceRuntime||"unknown")+". "+modelNote);
+  }catch(e){setHealth(e instanceof Error?e.message:"Connection check failed.");}
+  finally{setChecking(false);}
+ }
  async function generate(){
   if(!prompt.trim()){setMessage("Please enter a video prompt.");return;}
   setBusy(true);setVideoUrl("");setJob(null);
@@ -53,7 +67,7 @@ export default function GeneratePage(){
     setJob({id:created.id,status:state.status,progress:state.progress||0});
     if(state.status==="completed"&&state.videoUrl){setVideoUrl(state.videoUrl);setMessage("Your video is saved in your Video Studio storage. Download it now.");completed=true;break;}
     if(state.status==="failed")throw new Error(state.error||"The provider could not generate this video.");
-    setMessage((provider==="ltx"?"LTX-2.5 is working... ":"Generating video... ")+(state.progress||0)+"% · checking again shortly.");
+    setMessage((provider==="ltx"?"LTX-2.5 is working... ":"Generating video... ")+(state.progress||0)+"% Â· checking again shortly.");
    }
    if(!completed) setMessage("The job is still processing. Refresh history later to check its status.");
    await loadHistory();
@@ -64,7 +78,8 @@ export default function GeneratePage(){
  }
  return <main className="min-h-screen bg-[#090b12] text-white"><header className="flex h-16 items-center gap-3 border-b border-[#252d3b] px-4 sm:px-8"><Link href="/" className="rounded-lg border border-[#30394a] p-2"><ArrowLeft size={17}/></Link><Clapperboard className="text-[#67ddc2]"/><div><div className="font-semibold">AI Video Generation</div><div className="text-xs text-[#8995aa]">Hosted AI video engine and live provider integrations</div></div></header>
  <div className="mx-auto grid max-w-6xl gap-6 p-4 sm:p-8 lg:grid-cols-[1.2fr_.8fr]"><section className="rounded-2xl border border-[#293244] bg-[#111722] p-5 sm:p-7"><h1 className="text-2xl font-semibold">Create a video</h1><p className="mt-2 text-sm leading-6 text-[#98a4b8]">LTX-2.5 runs on a remote hosted GPU. Your phone does not need a GPU, and your API keys stay server-side.</p>
- <label className="mt-6 block text-xs text-[#aab6c9]">Generation provider<select value={provider} onChange={e=>setProvider(e.target.value)} disabled={busy} className="mt-2 w-full rounded-xl border border-[#30394a] bg-[#0a1019] p-3 text-sm"><option value="ltx">LTX-2.5 · Hosted open video model (main)</option><option value="agnes">Agnes AI · Video 2.5 Flash (backup)</option><option value="byteplus">BytePlus ModelArk · Seedance (backup; model must be configured)</option></select></label>
+ <label className="mt-6 block text-xs text-[#aab6c9]">Generation provider<select value={provider} onChange={e=>setProvider(e.target.value)} disabled={busy} className="mt-2 w-full rounded-xl border border-[#30394a] bg-[#0a1019] p-3 text-sm"><option value="ltx">LTX-2.5 Â· Hosted open video model (main)</option><option value="agnes">Agnes AI Â· Video 2.5 Flash (backup)</option><option value="byteplus">BytePlus ModelArk Â· Seedance (backup; model must be configured)</option></select></label>
+ <button onClick={checkEngine} disabled={checking||busy} className="mt-3 rounded-lg border border-[#3b5262] px-3 py-2 text-xs font-medium text-[#9ee9d8] disabled:opacity-50">{checking?"Checking LTX connection...":"Test LTX connection"}</button>{health&&<p role="status" className="mt-2 text-xs leading-5 text-[#b7c7d5]">{health}</p>}
  <label className="mt-4 block text-xs text-[#aab6c9]">Describe your video<textarea value={prompt} onChange={e=>setPrompt(e.target.value)} rows={6} maxLength={4000} placeholder="A cinematic close-up of a small fox running through a snowy forest at sunrise, realistic fur, smooth tracking camera..." className="mt-2 w-full rounded-xl border border-[#30394a] bg-[#0a1019] p-4 text-sm leading-6 outline-none focus:border-[#67ddc2]"/></label>
  <div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-xs text-[#aab6c9]">Duration<select value={duration} onChange={e=>setDuration(e.target.value)} className="mt-2 w-full rounded-xl border border-[#30394a] bg-[#0a1019] p-3"><option value="4">4 seconds</option><option value="5">5 seconds</option><option value="6">6 seconds</option><option value="8">8 seconds</option><option value="10">10 seconds</option><option value="12">12 seconds</option></select></label><label className="text-xs text-[#aab6c9]">Aspect ratio<select value={ratio} onChange={e=>setRatio(e.target.value)} className="mt-2 w-full rounded-xl border border-[#30394a] bg-[#0a1019] p-3"><option>16:9</option><option>9:16</option><option>1:1</option><option>4:3</option><option>3:4</option></select></label></div>
  <button onClick={generate} disabled={busy||!prompt.trim()} className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-[#67ddc2] p-4 text-sm font-bold text-[#06130f] disabled:opacity-50">{busy?<><Loader2 className="animate-spin" size={17}/> Generating...</>:<><Play size={17}/> Generate video</>}</button>
