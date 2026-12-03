@@ -1,4 +1,6 @@
 import { Muxer, ArrayBufferTarget } from "https://esm.sh/mp4-muxer@5.2.2";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+const supabase = createClient("https://tehaawsgcujzudsfpoop.supabase.co", "sb_publishable_pRfZwn4PQFmkhbmtv34uIg_JNw9q9Kh");
 const $ = (id) => document.getElementById(id);
 const palettes = {warm:["#192b38","#b66b42","#eabf84"],neon:["#071b31","#5d2c86","#1ac9d1"],noir:["#090d16","#394452","#b9c6cf"],storybook:["#123c46","#d76e54","#f4c96d"]};
 const titles=["A hidden entrance","The first step","A world revealed","A new beginning","Beyond the horizon"];
@@ -11,7 +13,7 @@ function dims(){const r=$("ratio").value;return r==="16:9"?[1280,720]:r==="1:1"?
 function resize(){const [w,h]=dims();canvas.width=w;canvas.height=h;$("stage-frame").className="stage-frame "+(w>h?"ratio-169":w===h?"ratio-11":"ratio-916")}
 function sceneAt(t){let elapsed=0;for(let i=0;i<scenes.length;i++){if(t<elapsed+scenes[i].duration)return {index:i,local:t-elapsed};elapsed+=scenes[i].duration}return {index:0,local:0}}
 function totalDuration(){return scenes.reduce((s,x)=>s+x.duration,0)}
-function drawScene(s,progress,index,alpha=1){const w=canvas.width,h=canvas.height,[a,b,c]=palettes[$("mood").value]||palettes.warm;ctx.save();ctx.globalAlpha=alpha;const seed=s.seed;const g=ctx.createLinearGradient(0,0,w,h);g.addColorStop(0,a);g.addColorStop(.55,b);g.addColorStop(1,c);ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+function drawScene(s,progress,index,alpha=1){const w=canvas.width,h=canvas.height,[a,b,c]=palettes[$("mood").value]||palettes.warm;ctx.save();ctx.globalAlpha=alpha;if(s.imageObj){const img=s.imageObj;const base=Math.max(w/img.width,h/img.height);const zoom=s.motion==="in"?1+progress*.09:s.motion==="out"?1.09-progress*.09:1.045;const pan=s.motion==="left"?(progress-.5)*w*.06:s.motion==="right"?(0.5-progress)*w*.06:0;const dw=img.width*base*zoom,dh=img.height*base*zoom;ctx.drawImage(img,(w-dw)/2+pan,(h-dh)/2,dw,dh);ctx.fillStyle="rgba(8,12,18,.16)";ctx.fillRect(0,0,w,h);ctx.restore();return;}const seed=s.seed;const g=ctx.createLinearGradient(0,0,w,h);g.addColorStop(0,a);g.addColorStop(.55,b);g.addColorStop(1,c);ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
   // Atmospheric horizon and cinematic environment, generated locally for the offline demo.
   const horizon=h*(.59+Math.sin(seed)*.035);let glow=ctx.createRadialGradient(w*.52,h*.42,2,w*.52,h*.42,w*.7);glow.addColorStop(0,c+"aa");glow.addColorStop(1,"#00000000");ctx.fillStyle=glow;ctx.fillRect(0,0,w,h);
   ctx.fillStyle="#07101966";ctx.beginPath();ctx.moveTo(0,horizon);for(let x=0;x<=w;x+=w/8)ctx.lineTo(x,horizon+Math.sin(x*.013+seed)*h*.035);ctx.lineTo(w,h);ctx.lineTo(0,h);ctx.fill();
@@ -45,3 +47,63 @@ async function exportVideo(){if(exporting)return;exporting=true;$("export").disa
 function download(blob,name){const a=document.createElement("a");const url=URL.createObjectURL(blob);a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)}
 $("export").addEventListener("click",exportVideo);
 makeScenes(4);resize();requestAnimationFrame(renderAt);
+
+const aiModeClientReady = true;
+const aiMotion = v => v === "Pan Left" ? "left" : v === "Pan Right" ? "right" : v === "Slow Zoom Out" ? "out" : "in";
+async function aiReferenceData(){
+  if(!reference) return null;
+  if(reference.size > 5900000) throw new Error("Please choose a reference image smaller than 6 MB.");
+  const dataUrl = await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(reference);});
+  return {mimeType:reference.type,data:String(dataUrl).split(",")[1]};
+}
+async function runAiStoryboard(){
+  const {data:{session}} = await supabase.auth.getSession();
+  if(!session){$("status").textContent="Sign in to Video Studio first, then reopen the Creator.";return;}
+  $("create").disabled=true;$("status").textContent="Creating your AI storyboard…";
+  try{
+    const {data,error}=await supabase.functions.invoke("ai-storyboard",{body:{action:"create",prompt:$("story").value+" Visual mood: "+$("mood").selectedOptions[0].textContent,sceneCount:Number($("count").value),durationSeconds:4,aspectRatio:$("ratio").value}});
+    if(error)throw error;
+    if(!data || !data.ok || !data.storyboard || !Array.isArray(data.storyboard.scenes))throw new Error(data?.error||"The storyboard response was incomplete.");
+    scenes=data.storyboard.scenes.map((s,i)=>({title:"Scene "+(i+1),caption:s.caption||s.voiceover||"",motion:aiMotion(s.suggestedMotion),duration:Number(s.duration_seconds)||4,seed:i+1,prompt:s.prompt||"",imagePrompt:s.imagePrompt||s.prompt||"",imageObj:null,imageUrl:null}));
+    selected=0;playing=true;pausedAt=0;playStart=performance.now();
+    $("generate-images").hidden=false;$("generate-images").disabled=false;
+    $("status").textContent="AI storyboard ready. Review it, then choose Generate scene images when you are ready.";
+    renderTimeline();updateEditor();resize();
+  }catch(e){$("status").textContent=e.message||"AI storyboard failed.";}
+  finally{$("create").disabled=false;}
+}
+async function runAiImages(){
+  if(!scenes.length)return;
+  if(!window.confirm("Generate "+scenes.length+" scene images? This sends requests to Gemini and may use API quota or incur charges."))return;
+  const {data:{session}}=await supabase.auth.getSession();
+  if(!session){$("status").textContent="Please sign in again before generating images.";return;}
+  $("generate-images").disabled=true;$("status").textContent="Generating scene images…";
+  try{
+    const referenceData=await aiReferenceData();
+    const {data,error}=await supabase.functions.invoke("ai-storyboard",{body:{action:"generate-images",scenes:scenes.map(s=>({prompt:s.prompt,imagePrompt:s.imagePrompt,caption:s.caption})),aspectRatio:$("ratio").value,mood:$("mood").value,reference:referenceData}});
+    if(error)throw error;
+    if(!data || !data.ok || !Array.isArray(data.images))throw new Error(data?.error||"No scene images were returned.");
+    for(const item of data.images){
+      const scene=scenes[(Number(item.scene)||1)-1];if(!scene||!item.signedUrl)continue;
+      scene.imageUrl=item.signedUrl;
+      const img=new Image();img.crossOrigin="anonymous";
+      img.onload=()=>{scene.imageObj=img;if(scenes[selected]===scene)drawScene(scene,0,selected);};
+      img.onerror=()=>{$("status").textContent="An image preview could not load. Try generating that scene again.";};
+      img.src=item.signedUrl;
+    }
+    $("status").textContent="Generated "+data.images.length+" scene image(s). Loading them into the preview…";
+  }catch(e){$("status").textContent=e.message||"Image generation failed.";}
+  finally{$("generate-images").disabled=false;}
+}
+$("demo").addEventListener("change",()=>{
+  $("mode-label").textContent=$("demo").value==="ai"?"AI mode":"Offline demo";
+  $("generate-images").hidden=true;
+});
+document.addEventListener("click",e=>{
+  if(e.target.closest("#create") && $("demo").value==="ai"){
+    e.preventDefault();e.stopImmediatePropagation();runAiStoryboard();
+  }
+  if(e.target.closest("#generate-images")){
+    e.preventDefault();e.stopImmediatePropagation();runAiImages();
+  }
+},true);
