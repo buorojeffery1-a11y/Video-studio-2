@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 
 type Shape = "portrait" | "landscape" | "square";
@@ -12,25 +12,15 @@ const dimensions: Record<Shape, { width: number; height: number; label: string }
   square: { width: 900, height: 900, label: "1:1 · Square" },
 };
 
-function drawCover(
-  ctx: CanvasRenderingContext2D,
-  image: HTMLImageElement | null,
-  width: number,
-  height: number,
-  progress: number,
-  motion: Motion,
-  background: string,
-) {
+function drawCover(ctx: CanvasRenderingContext2D, image: HTMLImageElement | null, width: number, height: number, progress: number, motion: Motion, background: string) {
   ctx.fillStyle = background;
   ctx.fillRect(0, 0, width, height);
   if (!image) return;
   const scale = Math.max(width / image.width, height / image.height);
-  const baseW = image.width * scale;
-  const baseH = image.height * scale;
   const zoom = motion === "zoom-in" ? 1 + progress * 0.12 : motion === "zoom-out" ? 1.12 - progress * 0.12 : 1.08;
   const extraX = motion === "pan-left" ? progress * width * 0.08 : motion === "pan-right" ? -progress * width * 0.08 : 0;
-  const dw = baseW * zoom;
-  const dh = baseH * zoom;
+  const dw = image.width * scale * zoom;
+  const dh = image.height * scale * zoom;
   ctx.drawImage(image, (width - dw) / 2 + extraX, (height - dh) / 2, dw, dh);
 }
 
@@ -49,6 +39,28 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number)
   return lines;
 }
 
+function drawFrame(canvas: HTMLCanvasElement, image: HTMLImageElement | null, title: string, sceneText: string, width: number, height: number, progress: number, motion: Motion, background: string) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  drawCover(ctx, image, width, height, progress, motion, background);
+  const pad = width * 0.09;
+  ctx.fillStyle = "rgba(0,0,0,0.38)";
+  ctx.fillRect(0, height * 0.58, width, height * 0.42);
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  ctx.fillStyle = "#fff";
+  ctx.shadowColor = "rgba(0,0,0,.6)";
+  ctx.shadowBlur = 18;
+  ctx.font = `700 ${Math.round(width * 0.065)}px Arial, sans-serif`;
+  wrapText(ctx, title, width - pad * 2).slice(0, 2).forEach((line, i) => ctx.fillText(line, pad, height * 0.65 + i * width * 0.085));
+  ctx.font = `500 ${Math.round(width * 0.043)}px Arial, sans-serif`;
+  wrapText(ctx, sceneText, width - pad * 2).slice(0, 5).forEach((line, i) => ctx.fillText(line, pad, height * 0.79 + i * width * 0.058));
+  ctx.shadowBlur = 0;
+  ctx.font = `600 ${Math.round(width * 0.022)}px Arial, sans-serif`;
+  ctx.fillStyle = "rgba(255,255,255,.8)";
+  ctx.fillText("CREATED WITH VIDEO STUDIO", pad, height - pad * 0.7);
+}
+
 export default function NoGpuStudioPage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const imageRef = useRef<HTMLImageElement | null>(null);
@@ -65,48 +77,24 @@ export default function NoGpuStudioPage() {
   const [message, setMessage] = useState("Add an image or use the colour background, then export your video.");
   const [previewTick, setPreviewTick] = useState(0);
 
-  const scenes = script.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean);
+  const scenes = useMemo(() => script.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean), [script]);
   const size = dimensions[shape];
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
     canvas.width = size.width;
     canvas.height = size.height;
     const p = (previewTick % 100) / 100;
-    drawCover(ctx, imageRef.current, size.width, size.height, p, motion, background);
-    const pad = size.width * 0.09;
     const sceneIndex = Math.min(scenes.length - 1, Math.floor(p * Math.max(scenes.length, 1)));
-    const sceneText = scenes[sceneIndex] || title;
-    const fade = Math.min(1, p * 7 + 0.15, (1 - p) * 7 + 0.15);
-    ctx.save();
-    ctx.globalAlpha = Math.max(0.35, fade);
-    ctx.fillStyle = "rgba(0,0,0,0.28)";
-    ctx.fillRect(0, size.height * 0.58, size.width, size.height * 0.42);
-    ctx.textAlign = "left";
-    ctx.textBaseline = "top";
-    ctx.fillStyle = "#ffffff";
-    ctx.shadowColor = "rgba(0,0,0,0.55)";
-    ctx.shadowBlur = 18;
-    ctx.font = `700 ${Math.round(size.width * 0.065)}px Arial, sans-serif`;
-    const titleLines = wrapText(ctx, title, size.width - pad * 2);
-    titleLines.slice(0, 2).forEach((line, i) => ctx.fillText(line, pad, size.height * 0.65 + i * size.width * 0.085));
-    ctx.font = `500 ${Math.round(size.width * 0.043)}px Arial, sans-serif`;
-    const bodyLines = wrapText(ctx, sceneText, size.width - pad * 2);
-    bodyLines.slice(0, 5).forEach((line, i) => ctx.fillText(line, pad, size.height * 0.79 + i * size.width * 0.058));
-    ctx.shadowBlur = 0;
-    ctx.font = `600 ${Math.round(size.width * 0.022)}px Arial, sans-serif`;
-    ctx.fillStyle = "rgba(255,255,255,0.8)";
-    ctx.fillText("CREATED WITH VIDEO STUDIO", pad, size.height - pad * 0.7);
-    ctx.restore();
+    drawFrame(canvas, imageRef.current, title, scenes[sceneIndex] || title, size.width, size.height, p, motion, background);
   }, [background, motion, previewTick, scenes, shape, size.height, size.width, title]);
 
   useEffect(() => {
+    if (busy) return;
     const timer = window.setInterval(() => setPreviewTick((v) => (v + 1) % 100), 120);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [busy]);
 
   useEffect(() => () => {
     if (fileUrlRef.current) URL.revokeObjectURL(fileUrlRef.current);
@@ -139,25 +127,24 @@ export default function NoGpuStudioPage() {
       setMessage("Video export is not supported in this browser. Try the latest Chrome.");
       return;
     }
+    const mimeType = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"].find((type) => MediaRecorder.isTypeSupported(type));
+    if (!mimeType) {
+      setMessage("This browser does not support WebM recording. Try the latest Chrome.");
+      return;
+    }
     setBusy(true);
     setProgress(0);
     setMessage("Rendering your video in this browser. Keep this tab open.");
     const stream = canvas.captureStream(30);
-    const mimeType = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"].find((type) => MediaRecorder.isTypeSupported(type));
-    if (!mimeType) {
-      setBusy(false);
-      setMessage("This browser does not support WebM recording. Try the latest Chrome.");
-      return;
-    }
     const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 5_000_000 });
     const chunks: BlobPart[] = [];
     recorder.ondataavailable = (event) => {
       if (event.data.size) chunks.push(event.data);
     };
     recorder.onerror = () => {
+      stream.getTracks().forEach((track) => track.stop());
       setBusy(false);
       setMessage("The browser could not finish recording. Try a shorter video.");
-      stream.getTracks().forEach((track) => track.stop());
     };
     recorder.onstop = () => {
       const blob = new Blob(chunks, { type: mimeType });
@@ -175,30 +162,9 @@ export default function NoGpuStudioPage() {
     const startedAt = performance.now();
     const totalMs = duration * 1000;
     const renderFrame = (now: number) => {
-      const elapsed = now - startedAt;
-      const ratio = Math.min(1, elapsed / totalMs);
+      const ratio = Math.min(1, (now - startedAt) / totalMs);
       const sceneIndex = Math.min(scenes.length - 1, Math.floor(ratio * Math.max(scenes.length, 1)));
-      const sceneText = scenes[sceneIndex] || title;
-      const ctx = canvas.getContext("2d");
-      if (ctx) {
-        drawCover(ctx, imageRef.current, size.width, size.height, ratio, motion, background);
-        const pad = size.width * 0.09;
-        ctx.fillStyle = "rgba(0,0,0,0.38)";
-        ctx.fillRect(0, size.height * 0.58, size.width, size.height * 0.42);
-        ctx.textAlign = "left";
-        ctx.textBaseline = "top";
-        ctx.fillStyle = "#fff";
-        ctx.shadowColor = "rgba(0,0,0,.6)";
-        ctx.shadowBlur = 18;
-        ctx.font = `700 ${Math.round(size.width * 0.065)}px Arial, sans-serif`;
-        wrapText(ctx, title, size.width - pad * 2).slice(0, 2).forEach((line, i) => ctx.fillText(line, pad, size.height * 0.65 + i * size.width * 0.085));
-        ctx.font = `500 ${Math.round(size.width * 0.043)}px Arial, sans-serif`;
-        wrapText(ctx, sceneText, size.width - pad * 2).slice(0, 5).forEach((line, i) => ctx.fillText(line, pad, size.height * 0.79 + i * size.width * 0.058));
-        ctx.shadowBlur = 0;
-        ctx.font = `600 ${Math.round(size.width * 0.022)}px Arial, sans-serif`;
-        ctx.fillStyle = "rgba(255,255,255,.8)";
-        ctx.fillText("CREATED WITH VIDEO STUDIO", pad, size.height - pad * 0.7);
-      }
+      drawFrame(canvas, imageRef.current, title, scenes[sceneIndex] || title, size.width, size.height, ratio, motion, background);
       setProgress(Math.round(ratio * 100));
       if (ratio < 1) requestAnimationFrame(renderFrame);
       else recorder.stop();
