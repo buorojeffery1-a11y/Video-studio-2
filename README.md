@@ -1,12 +1,23 @@
-# Video Studio
+# Video Studio — Creator workspace
 
-Next.js and Supabase AI video workspace.
+The first build phase is an offline-first, mobile-friendly story-to-video workspace.
 
-## Video engines
+## Included
+- `/studio/`: creator interface with story prompt, aspect ratio, mood, scene count and optional reference image selection.
+- `public/studio/app.js`: local scene state, canvas preview, procedural camera motion, mood overlays, light particles, captions and scene editor.
+- MP4 export through WebCodecs + mp4-muxer (loaded from esm.sh); falls back to browser MediaRecorder WebM when MP4 encoding is unavailable.
+- `server.js`: optional Node HTTP proxy for Gemini storyboard JSON and Gemini image-generation calls. The key stays server-side.
 
-- **LTX-2.5:** existing hosted Hugging Face integration, unchanged.
-- **Personal AI Video Generator:** independent asynchronous text-to-video adapter in the Supabase Edge Function `personal-video-generate`. Completed footage is copied to the private `video-studio-media` bucket and tracked in `public.generation_jobs`.
+## Open the offline studio
+Run the existing Next.js app and visit `/studio/`. No API key or additional package installation is needed for offline preview. Use HTTPS and a current Chromium browser for best WebCodecs support. Export can be memory-intensive on older phones; try fewer scenes or shorter durations if needed.
 
-The personal provider adapter uses the existing server-side `AGNES_API_KEY` with `agnes-video-2.5-flash` at 720p. Agnes currently lists this Flash model as a limited-time free promotion. Its shared queue and request-rate limits apply, and pricing or availability may change. The adapter is enabled with `AGNES_VIDEO_ENABLED=true` and never falls back to the paid Agnes video model. A health check does not submit a generation request.
+## Enable Gemini later
+1. Set `GEMINI_API_KEY` in the server environment (never in public JS).
+2. Run `node server.js` on a server environment that supports outbound HTTPS and POST requests.
+3. Set `ALLOWED_ORIGIN` to the exact frontend origin.
+4. Connect the UI to `/api/storyboard` and `/api/generate-scenes` only after testing provider access and model availability.
 
-Provider keys must remain in Supabase Edge Function secrets, never browser code, public repositories, or `NEXT_PUBLIC_*` variables.
+The API proxy is not enabled by offline mode. Provider access, model names, quotas and image-generation request compatibility must be verified before switching on live generation.
+
+## Important
+The offline demo draws procedural cinematic placeholders, not photorealistic generated images or real AI video footage. Gemini image generation creates still images; realistic moving footage will require a separate video model. Audio mixing and publishing are future phases.
