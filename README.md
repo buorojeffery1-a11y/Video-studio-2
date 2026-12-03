@@ -1,23 +1,28 @@
-# Video Studio — Creator workspace
+# Video Studio 2
 
-The first build phase is an offline-first, mobile-friendly story-to-video workspace.
+An offline-first, mobile-friendly story-to-video creator, built alongside the existing LTX and Personal AI Video Generator features.
 
-## Included
-- `/studio/`: creator interface with story prompt, aspect ratio, mood, scene count and optional reference image selection.
-- `public/studio/app.js`: local scene state, canvas preview, procedural camera motion, mood overlays, light particles, captions and scene editor.
-- MP4 export through WebCodecs + mp4-muxer (loaded from esm.sh); falls back to browser MediaRecorder WebM when MP4 encoding is unavailable.
-- `server.js`: optional Node HTTP proxy for Gemini storyboard JSON and Gemini image-generation calls. The key stays server-side.
+## Creator workspace
+- Open `/studio/index.html` in the deployed app.
+- Story prompt, 3–5 scene storyboard planning, aspect ratios, visual moods, and optional character reference.
+- Canvas preview, scene timeline, caption and camera-motion editing.
+- Browser-based MP4 export with WebM fallback when WebCodecs/H.264 is unavailable.
+- Offline demo mode uses local procedural scene artwork and makes no AI API calls.
 
-## Open the offline studio
-Run the existing Next.js app and visit `/studio/`. No API key or additional package installation is needed for offline preview. Use HTTPS and a current Chromium browser for best WebCodecs support. Export can be memory-intensive on older phones; try fewer scenes or shorter durations if needed.
+## Gemini backend
+The authenticated Supabase Edge Function `ai-storyboard` supports:
+- `action: "create"` — Gemini 2.5 Flash returns a structured storyboard with image prompts, captions, and suggested camera motion.
+- `action: "generate-images"` — Gemini 3.1 Flash Image creates one image per scene, optionally using a reference image, and stores outputs in the private `video-studio-media` bucket. It returns temporary signed preview URLs.
+- `action: "health"` — checks model visibility for the configured Gemini API key.
 
-## Enable Gemini later
-1. Set `GEMINI_API_KEY` in the server environment (never in public JS).
-2. Run `node server.js` on a server environment that supports outbound HTTPS and POST requests.
-3. Set `ALLOWED_ORIGIN` to the exact frontend origin.
-4. Connect the UI to `/api/storyboard` and `/api/generate-scenes` only after testing provider access and model availability.
+Secrets remain server-side in Supabase Edge Function secrets. Do not put Gemini or service-role keys in browser code. The image-generation endpoint only runs when explicitly called by an authenticated user; image API usage may incur provider charges.
 
-The API proxy is not enabled by offline mode. Provider access, model names, quotas and image-generation request compatibility must be verified before switching on live generation.
+## Optional Node proxy
+`server.js` is a minimal alternative Gemini proxy for a separate Node deployment. The current app's authenticated Gemini integration is implemented through Supabase Edge Functions, which reuse the existing project authentication and private media storage.
 
-## Important
-The offline demo draws procedural cinematic placeholders, not photorealistic generated images or real AI video footage. Gemini image generation creates still images; realistic moving footage will require a separate video model. Audio mixing and publishing are future phases.
+## Important limitations
+- Offline demo artwork is procedural placeholder art, not photorealistic AI images.
+- Gemini image generation creates still images, not moving video footage.
+- Realistic motion footage requires a separate video-generation model.
+- MP4 export depends on browser support and device memory; some mobile browsers will export WebM instead.
+- Audio mixing, real video-model scene generation, and automatic social publishing remain future milestones.
