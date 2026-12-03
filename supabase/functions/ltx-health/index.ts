@@ -38,6 +38,7 @@ Deno.serve(async (req: Request) => {
       ok: false, tokenConfigured: true, tokenValid: false,
       error: who.status === 401 ? "HF_TOKEN is not valid. Replace it with a Hugging Face read token." : `Hugging Face account check returned HTTP ${who.status}.`,
     });
+    const profile: any = await who.json();
     const spaceResponse = await fetch("https://huggingface.co/api/spaces/Lightricks/LTX-2.5", { signal: AbortSignal.timeout(12000) });
     let space: any = {};
     try { space = await spaceResponse.json(); } catch { /* status is enough */ }
@@ -45,7 +46,7 @@ Deno.serve(async (req: Request) => {
       headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(12000),
     });
     return reply({
-      ok: true, tokenConfigured: true, tokenValid: true, spaceReachable: spaceResponse.ok,
+      ok: true, tokenConfigured: true, tokenValid: true, accountTier: profile?.isPro ? "pro" : "free", spaceReachable: spaceResponse.ok,
       spaceRuntime: space?.runtime?.stage || space?.runtime?.hardware?.current || "status unavailable",
       modelAccess: modelResponse.ok ? "granted" : modelResponse.status === 403 ? "restricted_or_license_not_accepted" : `http_${modelResponse.status}`,
       apiEndpoint: "/run", message: "Hugging Face token validated. The generator can now attempt the hosted LTX-2.5 Space.",
