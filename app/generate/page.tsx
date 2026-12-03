@@ -4,7 +4,7 @@ import Link from "next/link";
 import { getSupabaseBrowserClient } from "../../lib/supabase/client";
 import { ArrowLeft, Clapperboard, Loader2, Play, CircleAlert } from "lucide-react";
 
-type Job = { id:string; status:string; progress:number; output_path?:string|null; error_message?:string|null; provider_task_id?:string|null };
+type Job = { id:string; provider:string; status:string; progress:number; output_path?:string|null; error_message?:string|null; provider_task_id?:string|null };
 export default function GeneratePage(){
  const [provider,setProvider]=useState("ltx");
  const [prompt,setPrompt]=useState("");
@@ -20,7 +20,7 @@ export default function GeneratePage(){
  const [historyLoading,setHistoryLoading]=useState(false);
  async function loadHistory(){
   setHistoryLoading(true);
-  try{const sb=getSupabaseBrowserClient();const {data,error}=await sb.from("generation_jobs").select("id,status,progress,output_path,error_message,provider_task_id").order("created_at",{ascending:false}).limit(10);if(error)throw error;setHistory((data||[]) as Job[]);}catch(e){setMessage(e instanceof Error?e.message:"Could not load generation history.");}finally{setHistoryLoading(false);}
+  try{const sb=getSupabaseBrowserClient();const {data,error}=await sb.from("generation_jobs").select("id,provider,status,progress,output_path,error_message,provider_task_id").order("created_at",{ascending:false}).limit(10);if(error)throw error;setHistory((data||[]) as Job[]);}catch(e){setMessage(e instanceof Error?e.message:"Could not load generation history.");}finally{setHistoryLoading(false);}
  }
  useEffect(()=>{loadHistory();},[]);
  useEffect(()=>{
@@ -52,33 +52,34 @@ export default function GeneratePage(){
    const model=provider==="ltx"?"Lightricks LTX-2.5":provider==="agnes"?"agnes-video-2.5-flash":null;
    const {data:created,error}=await sb.from("generation_jobs").insert({user_id:user.id,provider,model,mode:"text_to_video",prompt:prompt.trim(),aspect_ratio:ratio,duration_seconds:Number(duration),status:"queued"}).select("id,status,progress").single();
    if(error||!created)throw error||new Error("Could not create a generation job.");
-   setJob(created as Job);
+   setJob({...created,provider} as Job);
    setMessage(provider==="ltx"?"Submitting your prompt to the hosted LTX-2.5 video engine...":"Submitting your request to "+(provider==="agnes"?"Agnes AI":"BytePlus")+"...");
-   const {data,error:invokeError}=await sb.functions.invoke("video-generate",{body:{action:"start",jobId:created.id,provider}});
+   const generationFunction=provider==="ltx"?"ltx-generate":"video-generate";
+   const {data,error:invokeError}=await sb.functions.invoke(generationFunction,{body:{action:"start",jobId:created.id,provider}});
    if(invokeError)throw new Error(invokeError.message||"Could not contact the generation service.");
    if(data?.error)throw new Error(data.error);
    setMessage(provider==="ltx"?"LTX-2.5 accepted your job. The shared remote GPU may take time to start.":"Generation started. Keep this page open while the provider processes your video.");
    let completed = false;
    for(let i=0;i<90;i++){
     await new Promise(r=>setTimeout(r,8000));
-    const {data:state,error:pollError}=await sb.functions.invoke("video-generate",{body:{action:"status",jobId:created.id}});
+    const {data:state,error:pollError}=await sb.functions.invoke(generationFunction,{body:{action:"status",jobId:created.id}});
     if(pollError)throw new Error(pollError.message||"Could not check generation status.");
     if(state?.error)throw new Error(state.error);
-    setJob({id:created.id,status:state.status,progress:state.progress||0});
+    setJob({id:created.id,provider,status:state.status,progress:state.progress||0});
     if(state.status==="completed"&&state.videoUrl){setVideoUrl(state.videoUrl);setMessage("Your video is saved in your Video Studio storage. Download it now.");completed=true;break;}
     if(state.status==="failed")throw new Error(state.error||"The provider could not generate this video.");
-    setMessage((provider==="ltx"?"LTX-2.5 is working... ":"Generating video... ")+(state.progress||0)+"% Â· checking again shortly.");
+    setMessage((provider==="ltx"?"LTX-2.5 is working... ":"Generating video... ")+(state.progress||0)+"% ÃÂ· checking again shortly.");
    }
    if(!completed) setMessage("The job is still processing. Refresh history later to check its status.");
    await loadHistory();
   }catch(e){setMessage(e instanceof Error?e.message:"Generation failed.");}finally{setBusy(false);await loadHistory();}
  }
- async function refreshJob(id:string){
-  try{const sb=getSupabaseBrowserClient();const {data,error}=await sb.functions.invoke("video-generate",{body:{action:"status",jobId:id}});if(error)throw error;if(data?.videoUrl)setVideoUrl(data.videoUrl);setMessage(data?.error||("Job status: "+data?.status));await loadHistory();}catch(e){setMessage(e instanceof Error?e.message:"Could not refresh job.");}
+ async function refreshJob(id:string,provider:string){
+  try{const sb=getSupabaseBrowserClient();const generationFunction=provider==="ltx"?"ltx-generate":"video-generate";const {data,error}=await sb.functions.invoke(generationFunction,{body:{action:"status",jobId:id}});if(error)throw error;if(data?.videoUrl)setVideoUrl(data.videoUrl);setMessage(data?.error||("Job status: "+data?.status));await loadHistory();}catch(e){setMessage(e instanceof Error?e.message:"Could not refresh job.");}
  }
  return <main className="min-h-screen bg-[#090b12] text-white"><header className="flex h-16 items-center gap-3 border-b border-[#252d3b] px-4 sm:px-8"><Link href="/" className="rounded-lg border border-[#30394a] p-2"><ArrowLeft size={17}/></Link><Clapperboard className="text-[#67ddc2]"/><div><div className="font-semibold">AI Video Generation</div><div className="text-xs text-[#8995aa]">Hosted AI video engine and live provider integrations</div></div></header>
  <div className="mx-auto grid max-w-6xl gap-6 p-4 sm:p-8 lg:grid-cols-[1.2fr_.8fr]"><section className="rounded-2xl border border-[#293244] bg-[#111722] p-5 sm:p-7"><h1 className="text-2xl font-semibold">Create a video</h1><p className="mt-2 text-sm leading-6 text-[#98a4b8]">LTX-2.5 runs on a remote hosted GPU. Your phone does not need a GPU, and your API keys stay server-side.</p>
- <label className="mt-6 block text-xs text-[#aab6c9]">Generation provider<select value={provider} onChange={e=>setProvider(e.target.value)} disabled={busy} className="mt-2 w-full rounded-xl border border-[#30394a] bg-[#0a1019] p-3 text-sm"><option value="ltx">LTX-2.5 Â· Hosted open video model (main)</option><option value="agnes">Agnes AI Â· Video 2.5 Flash (backup)</option><option value="byteplus">BytePlus ModelArk Â· Seedance (backup; model must be configured)</option></select></label>
+ <label className="mt-6 block text-xs text-[#aab6c9]">Generation provider<select value={provider} onChange={e=>setProvider(e.target.value)} disabled={busy} className="mt-2 w-full rounded-xl border border-[#30394a] bg-[#0a1019] p-3 text-sm"><option value="ltx">LTX-2.5 ÃÂ· Hosted open video model (main)</option><option value="agnes">Agnes AI ÃÂ· Video 2.5 Flash (backup)</option><option value="byteplus">BytePlus ModelArk ÃÂ· Seedance (backup; model must be configured)</option></select></label>
  <button onClick={checkEngine} disabled={checking||busy} className="mt-3 rounded-lg border border-[#3b5262] px-3 py-2 text-xs font-medium text-[#9ee9d8] disabled:opacity-50">{checking?"Checking LTX connection...":"Test LTX connection"}</button>{health&&<p role="status" className="mt-2 text-xs leading-5 text-[#b7c7d5]">{health}</p>}
  <label className="mt-4 block text-xs text-[#aab6c9]">Describe your video<textarea value={prompt} onChange={e=>setPrompt(e.target.value)} rows={6} maxLength={4000} placeholder="A cinematic close-up of a small fox running through a snowy forest at sunrise, realistic fur, smooth tracking camera..." className="mt-2 w-full rounded-xl border border-[#30394a] bg-[#0a1019] p-4 text-sm leading-6 outline-none focus:border-[#67ddc2]"/></label>
  <div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-xs text-[#aab6c9]">Duration<select value={duration} onChange={e=>setDuration(e.target.value)} className="mt-2 w-full rounded-xl border border-[#30394a] bg-[#0a1019] p-3"><option value="4">4 seconds</option><option value="5">5 seconds</option><option value="6">6 seconds</option><option value="8">8 seconds</option><option value="10">10 seconds</option><option value="12">12 seconds</option></select></label><label className="text-xs text-[#aab6c9]">Aspect ratio<select value={ratio} onChange={e=>setRatio(e.target.value)} className="mt-2 w-full rounded-xl border border-[#30394a] bg-[#0a1019] p-3"><option>16:9</option><option>9:16</option><option>1:1</option><option>4:3</option><option>3:4</option></select></label></div>
@@ -86,5 +87,5 @@ export default function GeneratePage(){
  <div className="mt-4 flex items-start gap-2 rounded-xl border border-[#344052] bg-[#0b111b] p-3 text-xs leading-5 text-[#9ba9bc]"><CircleAlert size={16} className="mt-0.5 shrink-0 text-amber-300"/> LTX-2.5 uses shared Hugging Face ZeroGPU capacity. Queue times and free usage quotas can change; this is not unlimited or guaranteed always-on. Agnes and BytePlus may have separate charges if selected.</div>
  <p aria-live="polite" className="mt-4 text-sm text-[#b6c7c5]">{message}</p>
  </section><aside className="space-y-5"><section className="rounded-2xl border border-[#293244] bg-[#111722] p-5"><h2 className="font-semibold">Generation result</h2>{videoUrl?<><video controls playsInline src={videoUrl} className="mt-4 w-full rounded-xl bg-black"/><a href={videoUrl} target="_blank" rel="noreferrer" className="mt-3 block rounded-xl bg-[#67ddc2] p-3 text-center text-sm font-bold text-[#06130f]">Open / download generated video</a></>:<div className="mt-4 flex aspect-video items-center justify-center rounded-xl border border-dashed border-[#354155] text-xs text-[#7f8ba1]">Your generated video will appear here.</div>}</section>
- <section className="rounded-2xl border border-[#293244] bg-[#111722] p-5"><div className="flex items-center justify-between"><h2 className="font-semibold">Recent generation jobs</h2><button onClick={loadHistory} className="text-xs text-[#67ddc2]">{historyLoading?"Loading...":"Refresh"}</button></div><div className="mt-3 space-y-2">{history.length?history.map(j=><div key={j.id} className="rounded-xl border border-[#30394a] bg-[#0a1019] p-3"><div className="flex items-center justify-between gap-2 text-xs"><span className="font-medium">{j.status}</span><span className="text-[#8492a8]">{j.progress||0}%</span></div>{j.error_message&&<p className="mt-2 text-xs text-rose-300">{j.error_message}</p>}{j.status==="processing"&&<button onClick={()=>refreshJob(j.id)} className="mt-2 text-xs text-[#67ddc2]">Check status</button>}{j.output_path&&<span className="mt-2 block text-xs text-[#8492a8]">Saved in your Video Studio storage</span>}</div>):<p className="text-xs text-[#8492a8]">No jobs yet.</p>}</div></section></aside></div></main>
+ <section className="rounded-2xl border border-[#293244] bg-[#111722] p-5"><div className="flex items-center justify-between"><h2 className="font-semibold">Recent generation jobs</h2><button onClick={loadHistory} className="text-xs text-[#67ddc2]">{historyLoading?"Loading...":"Refresh"}</button></div><div className="mt-3 space-y-2">{history.length?history.map(j=><div key={j.id} className="rounded-xl border border-[#30394a] bg-[#0a1019] p-3"><div className="flex items-center justify-between gap-2 text-xs"><span className="font-medium">{j.status}</span><span className="text-[#8492a8]">{j.progress||0}%</span></div>{j.error_message&&<p className="mt-2 text-xs text-rose-300">{j.error_message}</p>}{j.status==="processing"&&<button onClick={()=>refreshJob(j.id,j.provider||"ltx")} className="mt-2 text-xs text-[#67ddc2]">Check status</button>}{j.output_path&&<span className="mt-2 block text-xs text-[#8492a8]">Saved in your Video Studio storage</span>}</div>):<p className="text-xs text-[#8492a8]">No jobs yet.</p>}</div></section></aside></div></main>
 }
