@@ -6,18 +6,19 @@
   <title>Video Studio — Creator</title><link rel="stylesheet" href="/studio/style.css">
 </head>
 <body>
-  <header class="topbar"><a class="brand" href="/"><span class="brand-mark">V</span><span>VIDEO STUDIO</span></a><div class="top-actions"><span class="mode-pill"><i></i> Offline demo</span><a class="quiet-link" href="/">Dashboard</a></div></header>
+  <header class="topbar"><a class="brand" href="/"><span class="brand-mark">V</span><span>VIDEO STUDIO</span></a><div class="top-actions"><span class="mode-pill"><i></i> <span id="mode-label">Offline demo</span></span><a class="quiet-link" href="/">Dashboard</a></div></header>
   <main class="shell">
-    <section class="intro"><div><p class="eyebrow">CREATOR WORKSPACE</p><h1>Turn a story into a video.</h1><p class="sub">Plan scenes, shape the visuals and preview your film — without using API credits.</p></div><div class="step-label"><span>01</span> STORY → SCENES → VIDEO</div></section>
+    <section class="intro"><div><p class="eyebrow">CREATOR WORKSPACE</p><h1>Turn a story into a video.</h1><p class="sub">Plan scenes, generate visual storyboards, animate camera movement and export your film.</p></div><div class="step-label"><span>01</span> STORY → SCENES → VIDEO</div></section>
     <section class="workspace">
       <aside class="panel controls">
         <div class="panel-head"><div><p class="eyebrow">YOUR IDEA</p><h2>Build your story</h2></div><span class="number">01</span></div>
         <label for="story">Story or video prompt</label><textarea id="story" rows="5" maxlength="1600" placeholder="A young explorer discovers a glowing doorway hidden beneath an old city...">A young explorer discovers a glowing doorway hidden beneath an old city. She steps through and finds a vast forgotten garden glowing beneath the stars.</textarea>
         <div class="field-grid"><div><label for="ratio">Aspect ratio</label><select id="ratio"><option value="9:16">9:16 · Vertical</option><option value="16:9">16:9 · YouTube</option><option value="1:1">1:1 · Square</option></select></div><div><label for="mood">Visual mood</label><select id="mood"><option value="warm">Cinematic warm</option><option value="neon">Neon cyberpunk</option><option value="noir">Moody noir</option><option value="storybook">Vibrant storybook</option></select></div></div>
-        <div class="field-grid"><div><label for="count">Scene count</label><select id="count"><option>3</option><option selected>4</option><option>5</option></select></div><div><label for="demo">Working mode</label><select id="demo"><option value="offline">Offline demo</option><option value="ai" disabled>AI generation · connect API later</option></select></div></div>
+        <div class="field-grid"><div><label for="count">Scene count</label><select id="count"><option>3</option><option selected>4</option><option>5</option></select></div><div><label for="demo">Working mode</label><select id="demo"><option value="offline">Offline demo</option><option value="ai">Gemini AI storyboard + images</option></select></div></div>
         <label class="upload" for="reference"><span class="upload-icon">＋</span><span><b>Character / subject reference</b><small>Optional image · JPG, PNG or WebP</small></span><input id="reference" type="file" accept="image/png,image/jpeg,image/webp"></label><div id="reference-name" class="file-note">No reference image selected</div>
         <button id="create" class="primary full">Create storyboard <span>↗</span></button>
-        <p class="fineprint">Demo mode uses locally generated visual scenes. No API calls or credits.</p>
+        <button id="generate-images" class="primary full" hidden disabled>Generate scene images <span>✦</span></button>
+        <p class="fineprint">Offline mode uses local sample visuals. AI image generation runs only when you press its button and may use API quota.</p>
       </aside>
       <section class="panel preview-panel">
         <div class="panel-head preview-head"><div><p class="eyebrow">LIVE PREVIEW</p><h2>Your film</h2></div><div class="preview-actions"><span id="scene-indicator" class="number">SCENE 01 / 04</span><button id="play" class="icon-button" aria-label="Play preview">▶</button></div></div>
