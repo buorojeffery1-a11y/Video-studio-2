@@ -32,6 +32,9 @@ create table if not exists public.generation_jobs (
   status text not null default 'draft' check (status in ('draft','queued','processing','completed','failed','cancelled')),
   output_path text,
   error_message text,
+  provider_task_id text,
+  progress integer not null default 0,
+  provider_metadata jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -83,3 +86,6 @@ create policy "Users can update own studio media" on storage.objects
 create policy "Users can delete own studio media" on storage.objects
   for delete to authenticated
   using (bucket_id = 'video-studio-media' and (storage.foldername(name))[1] = (select auth.uid())::text);
+
+create index if not exists generation_jobs_provider_status_created_idx
+ on public.generation_jobs (provider,status,created_at desc);

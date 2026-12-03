@@ -1,302 +1,144 @@
-"use client";
+'use client';
+import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { getSupabaseBrowserClient } from '../../lib/supabase/client';
+import { ArrowLeft, Download, Loader2, Play, RefreshCw, ShieldCheck, Video } from 'lucide-react';
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
+type Job = { id:string; status:string; progress:number; output_path?:string|null; error_message?:string|null };
+const styles = [
+ {value:'cinematic_3d',label:'Cinematic 3D',suffix:'High-end cinematic 3D animation, detailed environments, realistic motion, dramatic volumetric lighting and smooth tracking camera.'},
+ {value:'photoreal',label:'Photorealistic',suffix:'Photorealistic live-action cinematography, realistic textures, natural lighting, subtle camera movement and cinematic color grading.'},
+ {value:'documentary',label:'Documentary',suffix:'Cinematic documentary realism, believable environments, natural light, authentic details and restrained color grading.'},
+ {value:'product',label:'Product commercial',suffix:'Premium product commercial, precise reflections, elegant studio lighting, macro details and polished composition.'},
+ {value:'fantasy',label:'Fantasy / VFX',suffix:'Epic fantasy cinematic visual effects, imaginative environments, atmospheric depth, dramatic light and believable physical motion.'},
+ {value:'anime',label:'Anime',suffix:'Premium anime visual direction, expressive character animation, detailed environments, cinematic composition and fluid motion.'}
+];
 
-type Shape = "portrait" | "landscape" | "square";
-type Motion = "zoom-in" | "zoom-out" | "pan-left" | "pan-right";
-type VisualStyle = "cinematic" | "sunset" | "neon" | "nature" | "minimal";
+export default function PersonalVideoGeneratorPage() {
+ const [prompt,setPrompt]=useState('');
+ const [duration,setDuration]=useState('5');
+ const [ratio,setRatio]=useState('16:9');
+ const [style,setStyle]=useState('cinematic_3d');
+ const [enabled,setEnabled]=useState(false);
+ const [configured,setConfigured]=useState(false);
+ const [providerMessage,setProviderMessage]=useState('Checking provider configuration...');
+ const [checking,setChecking]=useState(true);
+ const [busy,setBusy]=useState(false);
+ const [message,setMessage]=useState('Write a prompt to create real AI-generated video footage.');
+ const [videoUrl,setVideoUrl]=useState('');
+ const [history,setHistory]=useState<Job[]>([]);
+ const [historyBusy,setHistoryBusy]=useState(false);
 
-const dimensions: Record<Shape, { width: number; height: number; label: string }> = {
-  portrait: { width: 720, height: 1280, label: "9:16 · TikTok / Reels" },
-  landscape: { width: 1280, height: 720, label: "16:9 · YouTube" },
-  square: { width: 900, height: 900, label: "1:1 · Square" },
-};
+ const refreshProvider=useCallback(async()=>{
+  setChecking(true);
+  try {
+   const sb=getSupabaseBrowserClient();
+   const {data,error}=await sb.functions.invoke('personal-video-generate',{body:{action:'health'}});
+   if(error) throw new Error(error.message||'Could not check provider.');
+   setConfigured(Boolean(data?.providerConfigured)); setEnabled(Boolean(data?.enabled));
+   setProviderMessage(data?.message||'Provider status unavailable.');
+  } catch(e) { setConfigured(false);setEnabled(false);setProviderMessage(e instanceof Error?e.message:'Provider check failed.'); }
+  finally { setChecking(false); }
+ },[]);
+ const loadHistory=useCallback(async()=>{
+  setHistoryBusy(true);
+  try {
+   const sb=getSupabaseBrowserClient();
+   const {data,error}=await sb.from('generation_jobs').select('id,status,progress,output_path,error_message').eq('provider','personal').order('created_at',{ascending:false}).limit(8);
+   if(error) throw error; setHistory((data||[]) as Job[]);
+  } catch {} finally { setHistoryBusy(false); }
+ },[]);
+ useEffect(()=>{refreshProvider();loadHistory();},[refreshProvider,loadHistory]);
 
-function drawCover(ctx: CanvasRenderingContext2D, image: HTMLImageElement | null, width: number, height: number, progress: number, motion: Motion, background: string, visualStyle: VisualStyle) {
-  const palettes: Record<VisualStyle, [string, string, string]> = {
-    cinematic: ["#081b25", "#164b55", "#e7a15c"],
-    sunset: ["#321d46", "#b34e52", "#ffbf78"],
-    neon: ["#080b25", "#30206e", "#22d3ee"],
-    nature: ["#071f1b", "#28664d", "#b6d88b"],
-    minimal: [background, "#263b49", "#8ed6ca"],
-  };
-  const [top, middle, accent] = palettes[visualStyle];
-  const gradient = ctx.createLinearGradient(0, 0, width * 0.25, height);
-  gradient.addColorStop(0, top);
-  gradient.addColorStop(0.58, middle);
-  gradient.addColorStop(1, background || accent);
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, width, height);
-  const glow = ctx.createRadialGradient(width * (0.72 + Math.sin(progress * Math.PI * 2) * 0.08), height * 0.28, 0, width * 0.72, height * 0.28, width * 0.72);
-  glow.addColorStop(0, accent + "88");
-  glow.addColorStop(1, accent + "00");
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, width, height);
-  if (!image) {
-    const drift = Math.sin(progress * Math.PI * 2) * width * 0.035;
-    if (visualStyle === "neon") {
-      ctx.save(); ctx.strokeStyle = accent + "88"; ctx.lineWidth = Math.max(1, width * 0.002);
-      for (let i = 0; i < 12; i++) {
-        const y = height * (0.55 + i * 0.055);
-        ctx.beginPath(); ctx.moveTo(width * 0.5 - width * (0.08 + i * 0.055), y);
-        ctx.lineTo(width * 0.5 + width * (0.08 + i * 0.055), y); ctx.stroke();
-      }
-      for (let i = -7; i <= 7; i++) { ctx.beginPath(); ctx.moveTo(width * 0.5 + i * width * 0.02, height * 0.48); ctx.lineTo(width * 0.5 + i * width * 0.16 + drift, height); ctx.stroke(); }
-      ctx.restore();
-    } else {
-      const horizon = height * (visualStyle === "nature" || visualStyle === "sunset" ? 0.62 : 0.7);
-      ctx.fillStyle = accent + "44"; ctx.beginPath(); ctx.arc(width * 0.72 + drift, height * 0.28, width * 0.12, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = visualStyle === "nature" ? "#102f2b" : "#102a39";
-      ctx.beginPath(); ctx.moveTo(0, horizon); ctx.quadraticCurveTo(width * 0.25, horizon - height * 0.18, width * 0.48, horizon); ctx.quadraticCurveTo(width * 0.78, horizon + height * 0.12, width, horizon - height * 0.1); ctx.lineTo(width, height); ctx.lineTo(0, height); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = accent + "55"; ctx.beginPath(); ctx.moveTo(0, horizon + height * 0.12); ctx.quadraticCurveTo(width * 0.35, horizon - height * 0.02, width * 0.62, horizon + height * 0.13); ctx.quadraticCurveTo(width * 0.83, horizon + height * 0.2, width, horizon + height * 0.04); ctx.lineTo(width, height); ctx.lineTo(0, height); ctx.closePath(); ctx.fill();
-      if (visualStyle === "nature") { ctx.strokeStyle = "#d3e6a955"; ctx.lineWidth = width * 0.009; for (let i=0;i<8;i++){ const x=width*(0.08+i*0.12)+drift; ctx.beginPath(); ctx.moveTo(x,height*0.72); ctx.lineTo(x-width*0.025,height*0.48); ctx.moveTo(x,height*0.72); ctx.lineTo(x+width*0.025,height*0.48); ctx.stroke(); } }
-    }
-    ctx.fillStyle = "rgba(255,255,255,.10)";
-    for (let i=0;i<18;i++){ const x=((i*0.173+progress*0.04)%1)*width; const y=((i*0.317)%0.58)*height; ctx.beginPath(); ctx.arc(x,y,Math.max(2,width*0.0025),0,Math.PI*2); ctx.fill(); }
-    return;
-  }
-  const scale = Math.max(width / image.width, height / image.height);
-  const zoom = motion === "zoom-in" ? 1 + progress * 0.12 : motion === "zoom-out" ? 1.12 - progress * 0.12 : 1.08;
-  const extraX = motion === "pan-left" ? progress * width * 0.08 : motion === "pan-right" ? -progress * width * 0.08 : 0;
-  const dw = image.width * scale * zoom;
-  const dh = image.height * scale * zoom;
-  ctx.drawImage(image, (width - dw) / 2 + extraX, (height - dh) / 2, dw, dh);
-}
+ async function checkJob(id:string) {
+  try {
+   const sb=getSupabaseBrowserClient();
+   const {data,error}=await sb.functions.invoke('personal-video-generate',{body:{action:'status',jobId:id}});
+   if(error) throw error;
+   if(data?.videoUrl) setVideoUrl(data.videoUrl);
+   setMessage(data?.error||('Job status: '+(data?.status||'unknown')));
+   await loadHistory();
+  } catch(e) {setMessage(e instanceof Error?e.message:'Could not refresh job.');}
+ }
 
-function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number) {
-  const words = text.trim().split(/\s+/);
-  const lines: string[] = [];
-  let line = "";
-  for (const word of words) {
-    const next = line ? line + " " + word : word;
-    if (ctx.measureText(next).width > maxWidth && line) {
-      lines.push(line);
-      line = word;
-    } else line = next;
-  }
-  if (line) lines.push(line);
-  return lines;
-}
+ async function generate() {
+  if(!prompt.trim()){setMessage('Please describe the video you want to create.');return;}
+  if(!enabled||!configured){setMessage('The provider is not configured. No generation request was sent.');return;}
+  setBusy(true);setVideoUrl('');
+  try {
+   const sb=getSupabaseBrowserClient();
+   const {data:auth,error:authError}=await sb.auth.getUser();
+   if(authError||!auth.user) throw new Error('Sign in to generate a video.');
+   const chosen=styles.find(x=>x.value===style);
+   const finalPrompt=prompt.trim()+(chosen?'\\n\\nVisual direction: '+chosen.suffix:'');
+   const {data:created,error:createError}=await sb.from('generation_jobs').insert({
+    user_id:auth.user.id,provider:'personal',model:'CogVideoX-Flash',mode:'text_to_video',
+    prompt:finalPrompt.slice(0,4000),aspect_ratio:ratio,duration_seconds:Number(duration),status:'queued'
+   }).select('id').single();
+   if(createError||!created) throw createError||new Error('Could not create generation job.');
+   setMessage('Submitting your prompt to the Personal AI Video Generator...');
+   const {data:started,error:startError}=await sb.functions.invoke('personal-video-generate',{body:{action:'start',jobId:created.id}});
+   if(startError) throw new Error(startError.message||'Could not submit the video job.');
+   if(started?.error) throw new Error(started.error);
+   let finished=false;
+   for(let i=0;i<60;i++){
+    await new Promise(resolve=>setTimeout(resolve,10000));
+    const {data:state,error:pollError}=await sb.functions.invoke('personal-video-generate',{body:{action:'status',jobId:created.id}});
+    if(pollError) throw new Error(pollError.message||'Could not check video status.');
+    if(state?.status==='failed') throw new Error(state.error||'The provider could not generate this video.');
+    if(state?.status==='completed'&&state.videoUrl){setVideoUrl(state.videoUrl);setMessage('Your AI-generated video is saved in private Video Studio storage.');finished=true;break;}
+    setMessage('Your video is being generated... '+Number(state?.progress||0)+'%.');
+   }
+   if(!finished) setMessage('The job is still processing. Refresh its status in Recent personal jobs.');
+   await loadHistory();
+  } catch(e) {setMessage(e instanceof Error?e.message:'Video generation failed.');await loadHistory();}
+  finally {setBusy(false);}
+ }
 
-function drawFrame(canvas: HTMLCanvasElement, image: HTMLImageElement | null, title: string, sceneText: string, width: number, height: number, progress: number, motion: Motion, background: string, visualStyle: VisualStyle) {
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  drawCover(ctx, image, width, height, progress, motion, background, visualStyle);
-  const pad = width * 0.09;
-  ctx.fillStyle = "rgba(0,0,0,0.38)";
-  ctx.fillRect(0, height * 0.58, width, height * 0.42);
-  ctx.textAlign = "left";
-  ctx.textBaseline = "top";
-  ctx.fillStyle = "#fff";
-  ctx.shadowColor = "rgba(0,0,0,.6)";
-  ctx.shadowBlur = 18;
-  ctx.font = `700 ${Math.round(width * 0.065)}px Arial, sans-serif`;
-  wrapText(ctx, title, width - pad * 2).slice(0, 2).forEach((line, i) => ctx.fillText(line, pad, height * 0.65 + i * width * 0.085));
-  ctx.font = `500 ${Math.round(width * 0.043)}px Arial, sans-serif`;
-  wrapText(ctx, sceneText, width - pad * 2).slice(0, 5).forEach((line, i) => ctx.fillText(line, pad, height * 0.79 + i * width * 0.058));
-  ctx.shadowBlur = 0;
-  ctx.font = `600 ${Math.round(width * 0.022)}px Arial, sans-serif`;
-  ctx.fillStyle = "rgba(255,255,255,.8)";
-  ctx.fillText("CREATED WITH VIDEO STUDIO", pad, height - pad * 0.7);
-}
-
-export default function NoGpuStudioPage() {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const imageRef = useRef<HTMLImageElement | null>(null);
-  const fileUrlRef = useRef<string | null>(null);
-  const [title, setTitle] = useState("A story worth remembering");
-  const [script, setScript] = useState("Every great journey begins with one small step.\n\nKeep moving, even when progress feels slow.\n\nYour next chapter starts today.");
-  const [shape, setShape] = useState<Shape>("portrait");
-  const [motion, setMotion] = useState<Motion>("zoom-in");
-  const [background, setBackground] = useState("#142b2b");
-  const [visualStyle, setVisualStyle] = useState<VisualStyle>("cinematic");
-  const [duration, setDuration] = useState(12);
-  const [imageName, setImageName] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const [message, setMessage] = useState("Choose a visual treatment or add an image. Your preview now renders animated scenes even without an upload.");
-  const [previewTick, setPreviewTick] = useState(0);
-
-  const scenes = useMemo(() => script.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean), [script]);
-  const size = dimensions[shape];
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    canvas.width = size.width;
-    canvas.height = size.height;
-    const p = (previewTick % 100) / 100;
-    const sceneIndex = Math.min(scenes.length - 1, Math.floor(p * Math.max(scenes.length, 1)));
-    drawFrame(canvas, imageRef.current, title, scenes[sceneIndex] || title, size.width, size.height, p, motion, background, visualStyle);
-  }, [background, motion, previewTick, scenes, shape, size.height, size.width, title, visualStyle]);
-
-  useEffect(() => {
-    if (busy) return;
-    const timer = window.setInterval(() => setPreviewTick((v) => (v + 1) % 100), 120);
-    return () => window.clearInterval(timer);
-  }, [busy]);
-
-  useEffect(() => () => {
-    if (fileUrlRef.current) URL.revokeObjectURL(fileUrlRef.current);
-  }, []);
-
-  function loadImage(file?: File) {
-    if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      setMessage("Please choose an image file (JPG, PNG or WebP).");
-      return;
-    }
-    if (fileUrlRef.current) URL.revokeObjectURL(fileUrlRef.current);
-    const url = URL.createObjectURL(file);
-    fileUrlRef.current = url;
-    const image = new Image();
-    image.onload = () => {
-      imageRef.current = image;
-      setImageName(file.name);
-      setPreviewTick((v) => v + 1);
-      setMessage("Image loaded. Your video preview is ready.");
-    };
-    image.onerror = () => setMessage("That image could not be opened. Try another file.");
-    image.src = url;
-  }
-
-  async function exportVideo() {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    if (typeof MediaRecorder === "undefined" || !canvas.captureStream) {
-      setMessage("Video export is not supported in this browser. Try the latest Chrome."); return;
-    }
-    const mimeType = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"].find((type) => MediaRecorder.isTypeSupported(type));
-    if (!mimeType) { setMessage("This browser does not support WebM recording. Try the latest Chrome."); return; }
-    setBusy(true); setProgress(0); setMessage(`Rendering a ${duration}-second video. Keep this tab open and in the foreground.`);
-    let timer: number | undefined;
-    const stream = canvas.captureStream(30);
-    let recorder: MediaRecorder;
-    try { recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 5_000_000 }); }
-    catch { stream.getTracks().forEach(track => track.stop()); setBusy(false); setMessage("This browser could not start video recording. Try Chrome."); return; }
-    const chunks: BlobPart[] = [];
-    let lastProgress = -1;
-    const startedAt = performance.now();
-    const totalMs = duration * 1000;
-    const renderFrame = () => {
-      const ratio = Math.min(1, (performance.now() - startedAt) / totalMs);
-      const sceneIndex = Math.min(Math.max(scenes.length - 1, 0), Math.floor(ratio * Math.max(scenes.length, 1)));
-      drawFrame(canvas, imageRef.current, title, scenes[sceneIndex] || title, size.width, size.height, ratio, motion, background, visualStyle);
-      const nextProgress = Math.round(ratio * 100);
-      if (nextProgress !== lastProgress) { lastProgress = nextProgress; setProgress(nextProgress); }
-      if (ratio >= 1) {
-        if (timer !== undefined) window.clearInterval(timer);
-        if (recorder.state === "recording") recorder.stop();
-      }
-    };
-    const stopped = new Promise<Blob>((resolve, reject) => {
-      recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
-      recorder.onerror = () => reject(new Error("The browser could not finish recording. Try a shorter video or close other tabs."));
-      recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType }));
-    });
-    try {
-      renderFrame();
-      recorder.start(500);
-      timer = window.setInterval(renderFrame, 1000 / 30);
-      const blob = await stopped;
-      if (blob.size < 2048) throw new Error("The recording was empty. Keep the page visible and try again.");
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a"); anchor.href = url; anchor.download = "video-studio-export.webm"; anchor.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      setProgress(100); setMessage(`Export complete: ${duration} seconds (${(blob.size / 1024 / 1024).toFixed(1)} MB). Saved as WebM in your device downloads.`);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Video rendering failed. Try a shorter video.");
-    } finally {
-      if (timer !== undefined) window.clearInterval(timer);
-      if (recorder.state === "recording") recorder.stop();
-      stream.getTracks().forEach(track => track.stop());
-      setBusy(false);
-    }
-  }
-
-  return (
-    <main className="min-h-screen bg-[#0b1115] px-4 py-6 text-white sm:px-8">
-      <div className="mx-auto max-w-6xl">
-        <header className="mb-7 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <Link href="/" className="text-sm text-teal-300 hover:text-teal-200">← Back to Video Studio</Link>
-            <h1 className="mt-2 text-3xl font-bold tracking-tight">No-GPU Video Maker</h1>
-            <p className="mt-1 text-sm text-slate-400">Create animated motion-graphics scenes in your browser. No GPU or video-generation API required.</p>
-          </div>
-          <span className="rounded-full border border-teal-700/60 bg-teal-950/50 px-3 py-1.5 text-xs text-teal-200">Browser rendering</span>
-        </header>
-
-        <div className="grid gap-6 lg:grid-cols-[1fr_0.85fr]">
-          <section className="space-y-5 rounded-2xl border border-slate-800 bg-[#121c22] p-5">
-            <div>
-              <label className="mb-2 block text-sm font-medium">Video title</label>
-              <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={90} className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-3 outline-none focus:border-teal-500" />
-            </div>
-            <div>
-              <label className="mb-2 block text-sm font-medium">Scenes / script</label>
-              <textarea value={script} onChange={(e) => setScript(e.target.value)} rows={7} className="w-full resize-y rounded-xl border border-slate-700 bg-slate-950 px-3 py-3 outline-none focus:border-teal-500" />
-              <p className="mt-1 text-xs text-slate-500">Separate scenes with a blank line. Each scene appears in sequence.</p>
-            </div>
-            <div>
-              <label className="mb-2 block text-sm font-medium">Background image (optional)</label>
-              <input type="file" accept="image/*" onChange={(e) => loadImage(e.target.files?.[0])} className="block w-full text-sm text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-teal-700 file:px-3 file:py-2 file:text-white" />
-              {imageName && <p className="mt-1 text-xs text-teal-300">Loaded: {imageName}</p>}
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label className="mb-2 block text-sm font-medium">Video format</label>
-                <select value={shape} onChange={(e) => setShape(e.target.value as Shape)} className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-3">
-                  {Object.entries(dimensions).map(([key, value]) => <option key={key} value={key}>{value.label}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="mb-2 block text-sm font-medium">Camera motion</label>
-                <select value={motion} onChange={(e) => setMotion(e.target.value as Motion)} className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-3">
-                  <option value="zoom-in">Slow zoom in</option>
-                  <option value="zoom-out">Slow zoom out</option>
-                  <option value="pan-left">Pan left</option>
-                  <option value="pan-right">Pan right</option>
-                </select>
-              </div>
-              <div>
-                <label className="mb-2 block text-sm font-medium">Visual treatment</label>
-                <select value={visualStyle} onChange={(e) => setVisualStyle(e.target.value as VisualStyle)} className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-3">
-                  <option value="cinematic">Cinematic atmosphere</option><option value="sunset">Warm sunset</option><option value="neon">Neon motion graphics</option><option value="nature">Nature landscape</option><option value="minimal">Minimal abstract</option>
-                </select>
-              </div>
-              <div>
-                <label className="mb-2 block text-sm font-medium">Video duration</label>
-                <select value={duration} onChange={(e) => setDuration(Number(e.target.value))} className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-3">
-                  {[6, 10, 12, 15, 20, 30, 45, 60].map((n) => <option key={n} value={n}>{n} seconds</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="mb-2 block text-sm font-medium">Background colour</label>
-                <input type="color" value={background} onChange={(e) => setBackground(e.target.value)} className="h-12 w-full rounded-xl border border-slate-700 bg-slate-950 p-1" />
-              </div>
-            </div>
-            <button onClick={exportVideo} disabled={busy || (!title.trim() && !script.trim())} className="w-full rounded-xl bg-teal-500 px-5 py-3.5 font-semibold text-slate-950 transition hover:bg-teal-400 disabled:cursor-not-allowed disabled:opacity-50">
-              {busy ? `Rendering… ${progress}%` : "Render and export video"}
-            </button>
-            {busy && <div className="h-2 overflow-hidden rounded-full bg-slate-800"><div className="h-full bg-teal-400 transition-all" style={{ width: `${progress}%` }} /></div>}
-            <p aria-live="polite" className="text-sm text-slate-300">{message}</p>
-          </section>
-
-          <section className="rounded-2xl border border-slate-800 bg-[#121c22] p-5">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="font-semibold">Live preview</h2>
-              <span className="text-xs text-slate-500">{size.width} × {size.height}</span>
-            </div>
-            <div className="mx-auto overflow-hidden rounded-xl bg-black" style={{ maxWidth: shape === "landscape" ? "100%" : shape === "square" ? 420 : 360 }}>
-              <canvas ref={canvasRef} className="block h-auto w-full" />
-            </div>
-            <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-xs leading-5 text-slate-400">
-              <strong className="text-slate-200">What this version does:</strong> animated visual backgrounds, optional image motion, scene-by-scene text, camera movement and 6–60 second WebM export. This is a motion-graphics maker, not an AI footage model. Use LTX-2.5 for newly generated moving footage.
-            </div>
-          </section>
-        </div>
-      </div>
-    </main>
-  );
+ return <main className="min-h-screen bg-[#090b12] text-white">
+  <header className="flex h-16 items-center gap-3 border-b border-[#252d3b] px-4 sm:px-8">
+   <Link href="/generate" className="rounded-lg border border-[#30394a] p-2"><ArrowLeft size={17}/></Link>
+   <div className="grid h-9 w-9 place-items-center rounded-xl bg-[#17302d] text-[#67ddc2]"><Video size={19}/></div>
+   <div><div className="font-semibold">Personal AI Video Generator</div><div className="text-xs text-[#8995aa]">Independent text-to-video engine</div></div>
+  </header>
+  <div className="mx-auto grid max-w-6xl gap-6 p-4 sm:p-8 lg:grid-cols-[1.15fr_.85fr]">
+   <section className="rounded-2xl border border-[#293244] bg-[#111722] p-5 sm:p-7">
+    <div className="text-xs font-semibold uppercase tracking-wide text-[#67ddc2]">Personal generator</div>
+    <h1 className="mt-3 text-2xl font-semibold">Create real AI video footage</h1>
+    <p className="mt-2 text-sm leading-6 text-[#98a4b8]">Describe a scene, choose a duration and visual direction. This engine has a separate provider route from LTX-2.5.</p>
+    <div className="mt-5 rounded-xl border border-[#344052] bg-[#0b111b] p-4">
+     <div className="flex items-center gap-2 text-sm font-medium"><ShieldCheck size={16} className="text-[#67ddc2]"/> Provider status</div>
+     <p role="status" className="mt-2 text-xs leading-5 text-[#aab6c9]">{checking?'Checking...':providerMessage}</p>
+     <button onClick={refreshProvider} disabled={checking||busy} className="mt-3 inline-flex items-center gap-2 rounded-lg border border-[#3b5262] px-3 py-2 text-xs text-[#9ee9d8] disabled:opacity-50"><RefreshCw size={13}/> Refresh status</button>
+    </div>
+    <label className="mt-5 block text-xs text-[#aab6c9]">Describe your video
+     <textarea value={prompt} onChange={e=>setPrompt(e.target.value)} rows={6} maxLength={4000} placeholder="A cinematic close-up of a tiny robot walking through a rain-soaked neon city at night, reflections on the pavement, slow tracking camera..." className="mt-2 w-full rounded-xl border border-[#30394a] bg-[#0a1019] p-4 text-sm leading-6 outline-none focus:border-[#67ddc2]"/>
+    </label>
+    <div className="mt-4 grid gap-3 sm:grid-cols-2">
+     <label className="text-xs text-[#aab6c9]">Visual style
+      <select value={style} onChange={e=>setStyle(e.target.value)} disabled={busy} className="mt-2 w-full rounded-xl border border-[#30394a] bg-[#0a1019] p-3 text-sm">{styles.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</select>
+     </label>
+     <label className="text-xs text-[#aab6c9]">Clip duration
+      <select value={duration} onChange={e=>setDuration(e.target.value)} disabled={busy} className="mt-2 w-full rounded-xl border border-[#30394a] bg-[#0a1019] p-3 text-sm"><option value="5">5 seconds</option><option value="10">10 seconds</option></select>
+     </label>
+     <label className="text-xs text-[#aab6c9] sm:col-span-2">Aspect ratio
+      <select value={ratio} onChange={e=>setRatio(e.target.value)} disabled={busy} className="mt-2 w-full rounded-xl border border-[#30394a] bg-[#0a1019] p-3 text-sm"><option value="16:9">16:9 Landscape</option><option value="9:16">9:16 Vertical</option><option value="1:1">1:1 Square</option></select>
+     </label>
+    </div>
+    <button onClick={generate} disabled={busy||checking||!enabled||!configured||!prompt.trim()} className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-[#67ddc2] p-4 text-sm font-bold text-[#06130f] disabled:cursor-not-allowed disabled:opacity-40">{busy?<><Loader2 className="animate-spin" size={17}/> Generating...</>:<><Play size={17}/> Generate AI video</>}</button>
+    <p aria-live="polite" className="mt-4 text-sm leading-6 text-[#b6c7c5]">{message}</p>
+    <p className="mt-3 text-[11px] leading-5 text-[#8292a8]">This is not the old Canvas animation tool. No request is sent while the provider is unconfigured or disabled. Provider availability, model access and free quotas are controlled by the provider.</p>
+   </section>
+   <aside className="space-y-5">
+    <section className="rounded-2xl border border-[#293244] bg-[#111722] p-5">
+     <h2 className="font-semibold">Generation result</h2>
+     {videoUrl?<><video controls playsInline src={videoUrl} className="mt-4 w-full rounded-xl bg-black"/><a href={videoUrl} target="_blank" rel="noreferrer" className="mt-3 flex items-center justify-center gap-2 rounded-xl bg-[#67ddc2] p-3 text-sm font-bold text-[#06130f]"><Download size={16}/> Open / download video</a><Link href="/editor" className="mt-2 block rounded-xl border border-[#3b5262] p-3 text-center text-sm text-[#9ee9d8]">Open Auto Edit</Link></>:<div className="mt-4 flex aspect-video items-center justify-center rounded-xl border border-dashed border-[#354155] text-xs text-[#7f8ba1]">Your generated footage will appear here.</div>}
+    </section>
+    <section className="rounded-2xl border border-[#293244] bg-[#111722] p-5">
+     <div className="flex items-center justify-between"><h2 className="font-semibold">Recent personal jobs</h2><button onClick={loadHistory} className="text-xs text-[#67ddc2]">{historyBusy?'Loading...':'Refresh'}</button></div>
+     <div className="mt-3 space-y-2">{history.length?history.map(item=><div key={item.id} className="rounded-xl border border-[#30394a] bg-[#0a1019] p-3"><div className="flex items-center justify-between gap-2 text-xs"><span className="font-medium capitalize">{item.status}</span><span className="text-[#8492a8]">{item.progress||0}%</span></div>{item.error_message&&<p className="mt-2 text-xs text-rose-300">{item.error_message}</p>}{(item.status==='processing'||item.status==='queued')&&<button onClick={()=>checkJob(item.id)} className="mt-2 text-xs text-[#67ddc2]">Check status</button>}{item.output_path&&<span className="mt-2 block text-xs text-[#8492a8]">Saved in private storage</span>}</div>):<p className="text-xs text-[#8492a8]">No personal generator jobs yet.</p>}</div>
+    </section>
+   </aside>
+  </div>
+ </main>;
 }
