@@ -33,17 +33,18 @@ export default function GeneratePage(){
    if(invokeError)throw new Error(invokeError.message||"Could not contact the generation service.");
    if(data?.error)throw new Error(data.error);
    setMessage("Generation started. Keep this page open while the provider processes your video.");
+   let completed = false;
    for(let i=0;i<90;i++){
     await new Promise(r=>setTimeout(r,8000));
     const {data:state,error:pollError}=await sb.functions.invoke("video-generate",{body:{action:"status",jobId:created.id}});
     if(pollError)throw new Error(pollError.message||"Could not check generation status.");
     if(state?.error)throw new Error(state.error);
     setJob({id:created.id,status:state.status,progress:state.progress||0});
-    if(state.status==="completed"&&state.videoUrl){setVideoUrl(state.videoUrl);setMessage("Your video is ready. Download it now; provider video links can expire.");break;}
+    if(state.status==="completed"&&state.videoUrl){setVideoUrl(state.videoUrl);setMessage("Your video is ready. Download it now; provider video links can expire.");completed=true;break;}
     if(state.status==="failed")throw new Error(state.error||"The provider could not generate this video.");
     setMessage("Generating video… "+(state.progress||0)+"% · checking again shortly.");
    }
-   if(!videoUrl && job?.status!=="completed") setMessage("The job is still processing. Refresh history later to check its status.");
+   if(!completed) setMessage("The job is still processing. Refresh history later to check its status.");
    await loadHistory();
   }catch(e){setMessage(e instanceof Error?e.message:"Generation failed.");}finally{setBusy(false);await loadHistory();}
  }
