@@ -141,8 +141,8 @@ Deno.serve(async (req: Request) => {
         title: { type: "STRING" }, overall_style: { type: "STRING" }, continuity_notes: { type: "STRING" },
         scenes: { type: "ARRAY", items: { type: "OBJECT", properties: {
           scene: { type: "INTEGER" }, duration_seconds: { type: "INTEGER" },
-          imagePrompt: { type: "STRING" }, caption: { type: "STRING" }, suggestedMotion: { type: "STRING" },
-        }, required: ["scene", "duration_seconds", "imagePrompt", "caption", "suggestedMotion"] } },
+          prompt: { type: "STRING" }, voiceover: { type: "STRING" }, imagePrompt: { type: "STRING" }, caption: { type: "STRING" }, suggestedMotion: { type: "STRING" },
+        }, required: ["scene", "duration_seconds", "prompt", "voiceover", "imagePrompt", "caption", "suggestedMotion"] } },
       },
       required: ["title", "overall_style", "continuity_notes", "scenes"],
     };
@@ -152,7 +152,8 @@ Deno.serve(async (req: Request) => {
       "Create a coherent mini-story with a strong opening, development, and ending.",
       "Maintain exact character identity, face, hair, clothing, age appearance, props, environment and lighting continuity in every scene.",
       "Vary composition across wide establishing shot, medium action shot and close-up. Describe subject, action, lens feel, camera angle, lighting, atmosphere and realistic details.",
-      "The imagePrompt must be a detailed standalone photorealistic image prompt for that shot. Do not ask the image model to draw captions, text, logos or watermarks.",
+      "The prompt and imagePrompt must both contain a detailed standalone photorealistic visual prompt for that shot. Keep voiceover separate from the image prompt. Do not ask the image model to draw captions, text, logos or watermarks.",
+      "Write a concise voiceover line for each scene, as a separate field.",
       "Captions must be short subtitles. suggestedMotion must be exactly one of: Slow Zoom In, Slow Zoom Out, Pan Left, Pan Right.",
       "Return valid JSON matching the supplied schema.",
       "Story: " + prompt,
@@ -177,7 +178,9 @@ Deno.serve(async (req: Request) => {
     storyboard.scenes = storyboard.scenes.map((scene: any, index: number) => ({
       scene: index + 1,
       duration_seconds: clampInt(scene.duration_seconds, 3, 6, durationSeconds),
-      imagePrompt: String(scene.imagePrompt || "").slice(0, 3000),
+      prompt: String(scene.prompt || scene.imagePrompt || "").slice(0, 3000),
+      voiceover: String(scene.voiceover || "").slice(0, 500),
+      imagePrompt: String(scene.imagePrompt || scene.prompt || "").slice(0, 3000),
       caption: String(scene.caption || "").slice(0, 180),
       suggestedMotion: ["Slow Zoom In", "Slow Zoom Out", "Pan Left", "Pan Right"].includes(scene.suggestedMotion) ? scene.suggestedMotion : "Slow Zoom In",
     }));
