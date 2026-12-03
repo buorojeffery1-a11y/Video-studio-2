@@ -119,6 +119,27 @@ Deno.serve(async (req: Request) => {
       const raw = await upstream.text();
       let result: any = {};
       try { result = raw ? JSON.parse(raw) : {}; } catch { result = { message: raw.slice(0, 500) }; }
+      const responseSummary = JSON.stringify(result).toLowerCase();
+      const successBodyQueueFull = /queue.{0,30}full|too many requests|rate.?limit|temporarily busy|overloaded|try again later/.test(responseSummary);
+      if (upstream.ok && successBodyQueueFull) {
+        const message = String(result.message || result.error?.message || result.error || result.detail || "The provider queue is full.").slice(0, 900);
+        await sb.from("generation_jobs").update({
+          status: "queued",
+          progress: 0,
+          provider_task_id: null,
+          error_message: message,
+          provider,
+        }).eq("id", job.id);
+        return json({
+          ok: false,
+          status: "queued",
+          retryable: true,
+          retryAfterSeconds: 15,
+          provider,
+          providerStatus: upstream.status,
+          error: `${provider === "agnes" ? "Agnes AI" : "BytePlus"} is temporarily busy: ${message}`,
+        });
+      }
       if (!upstream.ok) {
         const message = String(
           result.message || result.error?.message || result.error || result.detail || result.code ||
