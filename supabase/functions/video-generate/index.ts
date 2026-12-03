@@ -82,7 +82,7 @@ Deno.serve(async (req: Request) => {
 
     if (action === "start") {
       if (job.status !== "queued" && job.status !== "draft") return json({ error: "This job has already been submitted.", job }, 409);
-      const provider = String(body.provider || job.provider || "agnes").toLowerCase();
+      const provider = String(body.provider || job.provider || "ltx").toLowerCase();
       let endpoint = "";
       let payload: Record<string, unknown> = {};
       let headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -98,20 +98,6 @@ Deno.serve(async (req: Request) => {
         endpoint = `${LTX_SPACE}/gradio_api/call/run`;
         headers.Authorization = `Bearer ${token}`;
         payload = { data: [job.prompt, null, height, width, duration, 42, "conv", false, true, true] };
-      } else if (provider === "agnes") {
-        const key = env("AGNES_API_KEY");
-        if (!key) { const message = "Agnes is not configured yet. Add a rotated AGNES_API_KEY to Supabase Edge Function secrets."; await sb.from("generation_jobs").update({ status: "failed", error_message: message }).eq("id", job.id); return json({ error: message }, 503); }
-        const model = env("AGNES_VIDEO_MODEL") || "agnes-video-2.5-flash";
-        endpoint = "https://apihub.agnes-ai.com/v1/videos";
-        headers.Authorization = `Bearer ${key}`;
-        payload = { model, prompt: job.prompt, mode: "text", seconds: String(Math.min(12, Math.max(4, job.duration_seconds || 5))), size: "720P", aspect_ratio: job.aspect_ratio || "16:9", n: 1 };
-      } else if (provider === "byteplus") {
-        const key = env("BYTEPLUS_API_KEY");
-        const model = env("BYTEPLUS_VIDEO_MODEL");
-        if (!key || !model) { const message = "BytePlus is not configured. Add a rotated BYTEPLUS_API_KEY and BYTEPLUS_VIDEO_MODEL to Supabase Edge Function secrets."; await sb.from("generation_jobs").update({ status: "failed", error_message: message }).eq("id", job.id); return json({ error: message }, 503); }
-        endpoint = env("BYTEPLUS_VIDEO_ENDPOINT") || "https://ark.ap-southeast.bytepluses.com/api/v3/contents/generations/tasks";
-        headers.Authorization = `Bearer ${key}`;
-        payload = { model, content: [{ type: "text", text: job.prompt }], ratio: job.aspect_ratio || "16:9", duration: Math.min(12, Math.max(4, job.duration_seconds || 5)), watermark: true };
       } else {
         return json({ error: "This provider is not enabled." }, 400);
       }
@@ -137,7 +123,7 @@ Deno.serve(async (req: Request) => {
           retryAfterSeconds: 15,
           provider,
           providerStatus: upstream.status,
-          error: `${provider === "agnes" ? "Agnes AI" : "BytePlus"} is temporarily busy: ${message}`,
+          error: `LTX-2.5 is temporarily busy: ${message}`,
         });
       }
       if (!upstream.ok) {
@@ -163,7 +149,7 @@ Deno.serve(async (req: Request) => {
             retryAfterSeconds: 15,
             provider,
             providerStatus: upstream.status,
-            error: `${provider === "agnes" ? "Agnes AI" : "BytePlus"} is temporarily busy: ${message}`,
+            error: `LTX-2.5 is temporarily busy: ${message}`,
           });
         }
         return json({ error: message, providerStatus: upstream.status }, 502);
@@ -176,8 +162,7 @@ Deno.serve(async (req: Request) => {
         await sb.from("generation_jobs").update({ status: "failed", error_message: message }).eq("id", job.id);
         return json({ error: message }, 502);
       }
-      const model = provider === "ltx" ? "Lightricks LTX-2.5 (Hugging Face Space)" :
-        provider === "agnes" ? (env("AGNES_VIDEO_MODEL") || "agnes-video-2.5-flash") : env("BYTEPLUS_VIDEO_MODEL");
+      const model = "Lightricks LTX-2.5 (Hugging Face Space)";
       const { error: updateError } = await sb.from("generation_jobs").update({
         provider, model, provider_task_id: String(taskId), status: "processing", progress: 1, error_message: null,
       }).eq("id", job.id);
@@ -252,35 +237,7 @@ Deno.serve(async (req: Request) => {
         }
       }
 
-      if (!job.provider_task_id || !job.provider) return json({ error: "This job has not been submitted to a provider." }, 409);
-      let endpoint = "";
-      const headers: Record<string, string> = {};
-      if (job.provider === "agnes") {
-        const key = env("AGNES_API_KEY");
-        if (!key) return json({ error: "AGNES_API_KEY is missing from Supabase function secrets." }, 503);
-        endpoint = `https://apihub.agnes-ai.com/agnesapi?video_id=${encodeURIComponent(job.provider_task_id)}&model_name=${encodeURIComponent(job.model || env("AGNES_VIDEO_MODEL") || "agnes-video-2.5-flash")}`;
-        headers.Authorization = `Bearer ${key}`;
-      } else if (job.provider === "byteplus") {
-        const key = env("BYTEPLUS_API_KEY");
-        if (!key) return json({ error: "BYTEPLUS_API_KEY is missing from Supabase function secrets." }, 503);
-        endpoint = `https://ark.ap-southeast.bytepluses.com/api/v3/contents/generations/tasks/${encodeURIComponent(job.provider_task_id)}`;
-        headers.Authorization = `Bearer ${key}`;
-      } else return json({ error: "Unknown provider for this job." }, 400);
-
-      const upstream = await fetch(endpoint, { headers });
-      const raw = await upstream.text();
-      let result: any = {};
-      try { result = raw ? JSON.parse(raw) : {}; } catch { result = { message: raw.slice(0, 400) }; }
-      if (!upstream.ok) return json({ error: result.message || result.error || `Provider status check failed: HTTP ${upstream.status}` }, 502);
-      const data = result.data || result;
-      const status = String(data.status || result.status || "processing").toLowerCase();
-      const videoUrl = data.video_url || data.url || result.video_url || result.url || data.content?.video_url || null;
-      const failed = ["failed", "error", "cancelled"].includes(status);
-      const complete = ["completed", "succeeded", "success"].includes(status) || (!!videoUrl && !["queued", "running"].includes(status));
-      const update: Record<string, unknown> = { status: failed ? "failed" : complete ? "completed" : "processing", progress: complete ? 100 : Number(data.progress || result.progress || 10), error_message: failed ? String(data.error || data.message || result.message || "Generation failed").slice(0, 900) : null };
-      if (videoUrl && complete) update.output_path = videoUrl;
-      await sb.from("generation_jobs").update(update).eq("id", job.id);
-      return json({ ok: true, status: update.status, progress: update.progress, videoUrl: complete ? videoUrl : null, error: update.error_message || null });
+      return json({ error: "Only LTX-2.5 jobs are supported by this generation endpoint." }, 400);
     }
     return json({ error: "Unknown action. Use start or status." }, 400);
   } catch (error) {
