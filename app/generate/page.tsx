@@ -21,6 +21,15 @@ export default function GeneratePage(){
   try{const sb=getSupabaseBrowserClient();const {data,error}=await sb.from("generation_jobs").select("id,status,progress,output_path,error_message,provider_task_id").order("created_at",{ascending:false}).limit(10);if(error)throw error;setHistory((data||[]) as Job[]);}catch(e){setMessage(e instanceof Error?e.message:"Could not load generation history.");}finally{setHistoryLoading(false);}
  }
  useEffect(()=>{loadHistory();},[]);
+ useEffect(()=>{
+  const params=new URLSearchParams(window.location.search);
+  const initialPrompt=params.get("prompt");
+  const initialAspect=params.get("aspect");
+  const initialDuration=params.get("duration");
+  if(initialPrompt) setPrompt(initialPrompt);
+  if(initialAspect && ["16:9","9:16","1:1","4:3","3:4"].includes(initialAspect)) setRatio(initialAspect);
+  if(initialDuration && ["4","5","6","8","10","12"].includes(initialDuration)) setDuration(initialDuration);
+ },[]);
  async function generate(){
   if(!prompt.trim()){setMessage("Please enter a video prompt.");return;}
   setBusy(true);setVideoUrl("");setJob(null);

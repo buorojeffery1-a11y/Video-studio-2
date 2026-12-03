@@ -37,17 +37,20 @@ export default function Home() {
     setShowMobileNav(false);
     if (item === "Auto Edit") { window.location.href = "/editor"; return; }
     if (item === "Social Media") { window.location.href = "/social"; return; }
-    if (item === "Create video") document.getElementById("create")?.scrollIntoView({ behavior: "smooth" });
+    if (item === "Create video") { window.location.href = "/generate"; return; }
     else if (item !== "Overview") setNotice(item + " workspace is being prepared for the next build phase.");
     else setNotice("");
   };
 
   const startDraft = () => {
     if (!prompt.trim()) {
-      setNotice("Add a video idea first. Your prompt will be saved when project storage is connected.");
+      setNotice("Add a video idea first.");
       return;
     }
-    setNotice("Your prompt is ready. Video generation will be enabled after the provider APIs are securely connected and tested.");
+    const targetDuration = duration === "5 seconds" ? "5" : duration === "10 seconds" ? "10" : "12";
+    const targetAspect = aspect === "4:5" ? "3:4" : aspect;
+    const params = new URLSearchParams({ prompt: prompt.trim(), aspect: targetAspect, duration: targetDuration });
+    window.location.href = `/generate?${params.toString()}`;
   };
 
   return (
