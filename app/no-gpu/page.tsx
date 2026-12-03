@@ -112,7 +112,7 @@ export default function PersonalVideoGeneratorPage() {
      <button onClick={refreshProvider} disabled={checking||busy} className="mt-3 inline-flex items-center gap-2 rounded-lg border border-[#3b5262] px-3 py-2 text-xs text-[#9ee9d8] disabled:opacity-50"><RefreshCw size={13}/> Refresh status</button>
     </div>
     <label className="mt-5 block text-xs text-[#aab6c9]">Describe your video
-     <textarea value={prompt} onChange={e=>setPrompt(e.target.value)} rows={6} maxLength={4000} placeholder="A cinematic close-up of a tiny robot walking through a rain-soaked neon city at night, reflections on the pavement, slow tracking camera..." className="mt-2 w-full rounded-xl border border-[#30394a] bg-[#0a1019] p-4 text-sm leading-6 outline-none focus:border-[#67ddc2]"/>
+     <textarea value={prompt} onChange={e=>setPrompt(e.target.value)} rows={6} maxLength={350} placeholder="A cinematic close-up of a tiny robot walking through a rain-soaked neon city at night, reflections on the pavement, slow tracking camera..." className="mt-2 w-full rounded-xl border border-[#30394a] bg-[#0a1019] p-4 text-sm leading-6 outline-none focus:border-[#67ddc2]"/>
     </label>
     <div className="mt-4 grid gap-3 sm:grid-cols-2">
      <label className="text-xs text-[#aab6c9]">Visual style
