@@ -6,12 +6,12 @@ import { ArrowLeft, Clapperboard, Loader2, Play, CircleAlert } from "lucide-reac
 
 type Job = { id:string; provider:string; status:string; progress:number; output_path?:string|null; error_message?:string|null; provider_task_id?:string|null };
 export default function GeneratePage(){
- const [provider,setProvider]=useState("ltx");
+ const [provider,setProvider]=useState("agnes");
  const [prompt,setPrompt]=useState("");
  const [duration,setDuration]=useState("5");
  const [ratio,setRatio]=useState("16:9");
  const [busy,setBusy]=useState(false);
- const [message,setMessage]=useState("Describe a video to generate with LTX-2.5.");
+ const [message,setMessage]=useState("Your connected video models are selected. Choose LTX-2.5 if you want to use the hosted GPU instead.");
  const [health,setHealth]=useState("");
  const [checking,setChecking]=useState(false);
  const [storyboard,setStoryboard]=useState<any[]>([]);
