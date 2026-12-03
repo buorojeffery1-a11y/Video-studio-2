@@ -94,7 +94,7 @@ Deno.serve(async (req: Request) => {
           return json({ error: message }, 503);
         }
         const { height, width } = ltxDimensions(job.aspect_ratio || "16:9");
-        const duration = Math.min(12, Math.max(4, Number(job.duration_seconds || 5)));
+        const duration = Math.min(5, Math.max(1, Number(job.duration_seconds || 5)));
         endpoint = `${LTX_SPACE}/gradio_api/call/run`;
         headers.Authorization = `Bearer ${token}`;
         payload = { data: [job.prompt, null, height, width, duration, 42, "conv", false, true, true] };

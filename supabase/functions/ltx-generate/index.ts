@@ -67,7 +67,7 @@ Deno.serve(async (req: Request) => {
     if (action === "start") {
       if (job.status !== "queued" && job.status !== "draft") return reply({ error: "This job has already been submitted." }, 409);
       const { height, width } = dimensions(job.aspect_ratio || "16:9");
-      const duration = Math.min(12, Math.max(4, Number(job.duration_seconds || 5)));
+      const duration = Math.min(5, Math.max(1, Number(job.duration_seconds || 5)));
       const upstream = await fetch(`${SPACE}/gradio_api/call/run`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
