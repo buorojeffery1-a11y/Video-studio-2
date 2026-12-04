@@ -6,18 +6,56 @@ const cors = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
-const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
-  status, headers: { ...cors, "Content-Type": "application/json" },
-});
+const reply = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+const clampInt = (value: unknown, min: number, max: number, fallback: number) => {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback;
+};
 function jwtRole(auth: string) {
   try {
     const part = auth.slice(7).split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
     return JSON.parse(atob(part)).role || "";
   } catch { return ""; }
 }
-function clampInt(value: unknown, min: number, max: number, fallback: number) {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? Math.min(max, Math.max(min, Math.round(parsed))) : fallback;
+function extractText(data: any): string {
+  if (typeof data?.output_text === "string") return data.output_text;
+  const chunks: string[] = [];
+  for (const item of data?.output || []) {
+    if (item?.type === "message") {
+      for (const c of item.content || []) if (c?.type === "output_text" && typeof c.text === "string") chunks.push(c.text);
+    }
+  }
+  return chunks.join("\n").trim();
+}
+function parseJson(text: string): any {
+  const cleaned = text.trim().replace(/^\uFEFF/, "").replace(/^\`\`\`(?:json)?\s*/i, "").replace(/\s*\`\`\`$/, "");
+  return JSON.parse(cleaned);
+}
+async function openAiJson(apiKey: string, system: string, prompt: string, maxTokens = 3000) {
+  const model = Deno.env.get("OPENAI_TEXT_MODEL") || "gpt-5.4-mini";
+  const response = await fetch("https://api.openai.com/v1/responses", {
+    method: "POST",
+    headers: { "Authorization": "Bearer " + apiKey, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model,
+      input: [
+        { role: "developer", content: system + "\nReturn only valid JSON. Do not use markdown fences." },
+        { role: "user", content: prompt },
+      ],
+      max_output_tokens: maxTokens,
+    }),
+    signal: AbortSignal.timeout(60000),
+  });
+  const data: any = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const message = data?.error?.message || "OpenAI returned HTTP " + response.status;
+    console.error("OpenAI request failed", response.status, message);
+    throw new Error(message);
+  }
+  const text = extractText(data);
+  if (!text) throw new Error("OpenAI returned an empty response.");
+  return { value: parseJson(text), model };
 }
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -27,202 +65,179 @@ Deno.serve(async (req: Request) => {
 
   const url = Deno.env.get("SUPABASE_URL") || "";
   const anon = Deno.env.get("SUPABASE_ANON_KEY") || "";
-  const apiKey = Deno.env.get("GEMINI_API_KEY") || "";
-  if (!url || !anon) return reply({ error: "Supabase configuration is incomplete." }, 500);
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  if (!url || !anon || !serviceKey) return reply({ error: "Supabase server configuration is incomplete." }, 503);
   const userClient = createClient(url, anon, { global: { headers: { Authorization: auth } } });
+  let userId = "";
   if (jwtRole(auth) !== "service_role") {
     const { data: { user }, error } = await userClient.auth.getUser();
     if (error || !user) return reply({ error: "Your sign-in session is invalid. Sign in again." }, 401);
+    userId = user.id;
   }
-  if (!apiKey) return reply({ error: "GEMINI_API_KEY is missing from Supabase Edge Function secrets." }, 503);
+  const admin = createClient(url, serviceKey);
 
   try {
     const body = await req.json();
     const action = String(body.action || "create");
 
     if (action === "health") {
-      const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models", {
-        headers: { "x-goog-api-key": apiKey }, signal: AbortSignal.timeout(12000),
-      });
-      const data: any = await response.json().catch(() => ({}));
-      if (!response.ok) return reply({ ok: false, error: data?.error?.message || `Gemini model check returned HTTP ${response.status}` });
-      const model = (data.models || []).find((m: any) =>
-        String(m.name || "").endsWith("gemini-2.5-flash") &&
-        (m.supportedGenerationMethods || []).includes("generateContent")
-      );
-      const imageModel = (data.models || []).find((m: any) =>
-        String(m.name || "").endsWith(Deno.env.get("GEMINI_IMAGE_MODEL") || "gemini-3.1-flash-image") &&
-        (m.supportedGenerationMethods || []).includes("generateContent")
-      );
-      return reply({
-        ok: !!model, keyValid: true, model: model?.name || null,
-        imageModel: imageModel?.name || null,
-        message: model ? "Gemini text API key is valid." : "Key is valid, but Gemini 2.5 Flash was not listed for this key.",
-      });
+      const checks = {
+        openai: !!Deno.env.get("OPENAI_API_KEY"),
+        cloudinary: !!Deno.env.get("CLOUDINARY_CLOUD_NAME") &&
+          !!Deno.env.get("CLOUDINARY_API_KEY") && !!Deno.env.get("CLOUDINARY_API_SECRET"),
+        storage: !!serviceKey,
+      };
+      return reply({ ok: Object.values(checks).every(Boolean), configured: checks, message: "Configuration check only; no provider generation was started." });
     }
 
     if (action === "script") {
+      const apiKey = Deno.env.get("OPENAI_API_KEY") || "";
+      if (!apiKey) return reply({ error: "OPENAI_API_KEY is missing from Supabase Edge Function secrets." }, 503);
       const idea = String(body.prompt || "").trim().slice(0, 3000);
       const previous = String(body.previousScript || "").trim().slice(0, 6000);
       const notes = String(body.revisionNotes || "").trim().slice(0, 1200);
       if (!idea && !previous) return reply({ error: "Describe your video idea first." }, 400);
-      const instruction = [
-        "You are a collaborative short-film script assistant for a creator. Turn the user's idea into a clear, shootable short-video script.",
-        "Keep the creator's core idea. Use a strong opening hook, clear visual actions, logical progression and satisfying ending.",
-        "Write narration/dialogue separately from visual directions. Avoid vague filler. Keep it suitable for a short social video.",
-        previous ? "Revise this existing script while preserving what works:\n" + previous : "Create a first script draft from this idea: " + idea,
-        notes ? "Creator's requested changes: " + notes : "",
-        "Return JSON with title, logline, script, characters, and visual_direction. Script should be divided into numbered scenes with concise action and narration/dialogue.",
-      ].filter(Boolean).join("\n\n");
-      const scriptSchema = { type: "OBJECT", properties: {
-        title: { type: "STRING" }, logline: { type: "STRING" }, script: { type: "STRING" },
-        characters: { type: "STRING" }, visual_direction: { type: "STRING" },
-      }, required: ["title", "logline", "script", "characters", "visual_direction"] };
-      const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", {
-        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: instruction }] }], generationConfig: { responseMimeType: "application/json", responseSchema: scriptSchema, temperature: 0.65, maxOutputTokens: 2200 } }),
-        signal: AbortSignal.timeout(45000),
-      });
-      const result: any = await response.json().catch(() => ({}));
-      if (!response.ok) return reply({ error: result?.error?.message || `Gemini returned HTTP ${response.status}` }, 502);
-      const output = result?.candidates?.[0]?.content?.parts?.map((part: any) => part.text || "").join("") || "";
-      let draft: any;
-      try { draft = JSON.parse(output); } catch { return reply({ error: "The AI script response was incomplete. Please try again." }, 502); }
-      if (!String(draft.script || "").trim()) return reply({ error: "The AI returned an empty script. Please try again." }, 502);
-      return reply({ ok: true, draft: {
+      const system = "You are a collaborative short-film script assistant. Preserve the creator's core idea. Create a strong hook, clear visual actions, logical progression and satisfying ending. Separate narration/dialogue from visual directions. Keep it suitable for a short social video. Return a JSON object with title, logline, script, characters, visual_direction. The script should have numbered scenes with concise action and narration/dialogue.";
+      const prompt = previous
+        ? "Revise this script while preserving what works:\n" + previous + "\nCreator's requested changes: " + notes
+        : "Create a first script draft from this idea:\n" + idea;
+      const { value: draft, model } = await openAiJson(apiKey, system, prompt, 2400);
+      if (!String(draft.script || "").trim()) return reply({ error: "OpenAI returned an empty script. Please try again." }, 502);
+      return reply({ ok: true, model, draft: {
         title: String(draft.title || "Untitled video").slice(0, 160),
         logline: String(draft.logline || "").slice(0, 500),
         script: String(draft.script || "").slice(0, 6000),
         characters: String(draft.characters || "").slice(0, 1200),
         visual_direction: String(draft.visual_direction || "").slice(0, 1200),
-      } });
+      }});
+    }
+
+    if (action === "create") {
+      const apiKey = Deno.env.get("OPENAI_API_KEY") || "";
+      if (!apiKey) return reply({ error: "OPENAI_API_KEY is missing from Supabase Edge Function secrets." }, 503);
+      const prompt = String(body.prompt || "").trim().slice(0, 6000);
+      if (!prompt) return reply({ error: "Describe the video idea or provide the approved script first." }, 400);
+      const sceneCount = clampInt(body.sceneCount, 3, 5, 4);
+      const durationSeconds = clampInt(body.durationSeconds, 3, 6, 4);
+      const aspectRatio = ["16:9", "9:16", "1:1"].includes(body.aspectRatio) ? body.aspectRatio : "9:16";
+      const system = "You are a professional short-form film director and storyboard artist. Return only a valid JSON object with title, overall_style, continuity_notes, and scenes. Each scene must contain scene (integer), duration_seconds (integer), prompt (detailed standalone shot description), voiceover (separate narration line), imagePrompt (detailed standalone image prompt), caption (short subtitle), suggestedMotion (one of Slow Zoom In, Slow Zoom Out, Pan Left, Pan Right). Maintain exact character identity, face, hair, clothing, props, environment and lighting continuity across scenes. Prompts must describe subject, action, framing, camera angle, lighting, atmosphere and realistic detail. Do not request lettering, logos, watermarks or captions inside the image.";
+      const userPrompt = "Create exactly " + sceneCount + " connected scenes for a " + aspectRatio + " video. Each scene is " + durationSeconds + " seconds. Build a coherent mini-story with a strong opening, development and ending. Approved script or story: " + prompt;
+      const { value: storyboard, model } = await openAiJson(apiKey, system, userPrompt, 4000);
+      if (!Array.isArray(storyboard.scenes) || storyboard.scenes.length !== sceneCount) {
+        return reply({ error: "OpenAI did not return the requested number of scenes. Please try again." }, 502);
+      }
+      storyboard.scenes = storyboard.scenes.map((scene: any, index: number) => ({
+        scene: index + 1,
+        duration_seconds: clampInt(scene.duration_seconds, 3, 6, durationSeconds),
+        prompt: String(scene.prompt || scene.imagePrompt || "").slice(0, 3000),
+        voiceover: String(scene.voiceover || "").slice(0, 500),
+        imagePrompt: String(scene.imagePrompt || scene.prompt || "").slice(0, 3000),
+        caption: String(scene.caption || "").slice(0, 180),
+        suggestedMotion: ["Slow Zoom In", "Slow Zoom Out", "Pan Left", "Pan Right"].includes(scene.suggestedMotion) ? scene.suggestedMotion : "Slow Zoom In",
+      }));
+      return reply({ ok: true, model, storyboard });
     }
 
     if (action === "generate-images") {
+      const cloudName = Deno.env.get("CLOUDINARY_CLOUD_NAME") || "";
+      const cloudKey = Deno.env.get("CLOUDINARY_API_KEY") || "";
+      const cloudSecret = Deno.env.get("CLOUDINARY_API_SECRET") || "";
+      if (!cloudName || !cloudKey || !cloudSecret) return reply({ error: "Cloudinary credentials are missing from Supabase Edge Function secrets." }, 503);
+      if (!userId) return reply({ error: "A signed-in user session is required for image storage." }, 401);
       const scenes = Array.isArray(body.scenes) ? body.scenes.slice(0, 5) : [];
       if (!scenes.length) return reply({ error: "Provide at least one storyboard scene." }, 400);
       const aspectRatio = ["9:16", "16:9", "1:1", "4:3", "3:4"].includes(body.aspectRatio) ? body.aspectRatio : "9:16";
-      const mood = String(body.mood || "cinematic warm").slice(0, 80);
+      const mood = String(body.mood || "cinematic, photorealistic").slice(0, 100);
       const reference = body.reference && typeof body.reference === "object" ? body.reference : null;
       if (reference && (!["image/jpeg", "image/png", "image/webp"].includes(reference.mimeType) ||
-        typeof reference.data !== "string" || reference.data.length > 9_000_000)) {
+          typeof reference.data !== "string" || reference.data.length > 9_000_000)) {
         return reply({ error: "Reference image must be a JPG, PNG or WebP under about 6 MB." }, 400);
       }
-      const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-      if (!serviceKey) return reply({ error: "Private media storage is not configured on the server." }, 503);
-      const storage = createClient(url, serviceKey);
       const bucket = "video-studio-media";
-      const imageModel = Deno.env.get("GEMINI_IMAGE_MODEL") || "gemini-3.1-flash-image";
-      const output: Array<{ scene: number; path: string; signedUrl: string; mimeType: string }> = [];
-
+      const output: Array<{scene:number;path:string;signedUrl:string;mimeType:string;cloudinaryUrl:string}> = [];
+      let referenceUrl = "";
+      if (reference?.data) {
+        const ext = reference.mimeType === "image/jpeg" ? "jpg" : reference.mimeType === "image/webp" ? "webp" : "png";
+        const bytes = Uint8Array.from(atob(reference.data), (c) => c.charCodeAt(0));
+        const refPath = userId + "/story-studio/reference-" + crypto.randomUUID() + "." + ext;
+        const { error: upErr } = await admin.storage.from(bucket).upload(refPath, bytes, { contentType: reference.mimeType, upsert: false });
+        if (upErr) return reply({ error: "Reference image could not be saved: " + upErr.message }, 500);
+        const { data: signedRef, error: signErr } = await admin.storage.from(bucket).createSignedUrl(refPath, 3600);
+        if (signErr || !signedRef?.signedUrl) return reply({ error: "Could not prepare the reference image for Cloudinary." }, 500);
+        referenceUrl = signedRef.signedUrl;
+      }
+      const authHeader = "Basic " + btoa(cloudKey + ":" + cloudSecret);
       for (let i = 0; i < scenes.length; i++) {
         const scene = scenes[i] || {};
         const visualPrompt = String(scene.imagePrompt || scene.prompt || "").trim().slice(0, 3000);
-        if (!visualPrompt) return reply({ error: `Scene ${i + 1} is missing its image prompt.` }, 400);
-        const parts: any[] = [{
-          text: [
-            "Create one photorealistic cinematic film still for a scene in a coherent short film.",
-            "Visual mood: " + mood + ".",
-            "Maintain the subject identity and visual continuity from the supplied reference image if one is present.",
-            "No captions, lettering, logos, watermarks, borders or UI elements.",
-            "Scene description: " + visualPrompt,
-          ].join("\n"),
-        }];
-        if (reference?.data) parts.push({ inlineData: { mimeType: reference.mimeType, data: reference.data } });
-        const response = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(imageModel)}:generateContent`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-            body: JSON.stringify({
-              contents: [{ role: "user", parts }],
-              generationConfig: {
-                responseModalities: ["IMAGE"],
-                imageConfig: { aspectRatio, imageSize: "1K" },
-              },
-            }),
-            signal: AbortSignal.timeout(90000),
-          },
-        );
+        if (!visualPrompt) return reply({ error: "Scene " + (i + 1) + " is missing its image prompt.", completedScenes: output.length }, 400);
+        const prompt = [
+          "Create one cinematic film still for a coherent short film.",
+          "Visual mood: " + mood + ".",
+          referenceUrl ? "Use reference image [1] as the identity and appearance guide. Preserve the recognizable face and character identity from [1], while following the scene description." : "",
+          "Maintain continuity in character identity, hairstyle, clothing, props, lighting and environment across this scene.",
+          "No captions, text, logos, watermarks, borders or user-interface elements.",
+          "Scene: " + visualPrompt,
+        ].filter(Boolean).join("\n");
+        const endpoint = "https://api.cloudinary.com/v2/generate/" + encodeURIComponent(cloudName) + (referenceUrl ? "/image_to_image" : "/text_to_image");
+        const requestBody: any = {
+          prompt,
+          model: { mode: "auto", preference: "economy" },
+          image_size: { aspect_ratio: aspectRatio, resolution: "1K" },
+          format: "png",
+          target: { target_type: "managed_asset", public_id: "video-studio/" + userId + "/" + Date.now() + "-" + (i + 1) + "-" + crypto.randomUUID() },
+        };
+        if (referenceUrl) requestBody.reference_images = [{ source_type: "url", url: referenceUrl }];
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Authorization": authHeader, "Content-Type": "application/json" },
+          body: JSON.stringify(requestBody),
+          signal: AbortSignal.timeout(110000),
+        });
         const result: any = await response.json().catch(() => ({}));
         if (!response.ok) {
-          const message = result?.error?.message || `Gemini image generation returned HTTP ${response.status}`;
+          const message = result?.error?.message || result?.message || "Cloudinary image generation returned HTTP " + response.status;
+          console.error("Cloudinary image generation failed", response.status, message);
           return reply({ error: message, failedScene: i + 1, completedScenes: output.length }, 502);
         }
-        const imagePart = result?.candidates?.[0]?.content?.parts?.find((part: any) => part.inlineData?.data);
-        if (!imagePart) return reply({ error: `Gemini did not return an image for scene ${i + 1}.`, failedScene: i + 1, completedScenes: output.length }, 502);
-        const mimeType = imagePart.inlineData.mimeType || "image/png";
-        const extension = mimeType === "image/jpeg" ? "jpg" : mimeType === "image/webp" ? "webp" : "png";
-        const bytes = Uint8Array.from(atob(imagePart.inlineData.data), (c) => c.charCodeAt(0));
-        const path = `${(await userClient.auth.getUser()).data.user?.id || "owner"}/story-studio/${Date.now()}-${crypto.randomUUID()}-${i + 1}.${extension}`;
-        const { error: uploadError } = await storage.storage.from(bucket).upload(path, bytes, {
-          contentType: mimeType, upsert: false,
-        });
-        if (uploadError) return reply({ error: "Generated image could not be saved to private storage: " + uploadError.message }, 500);
-        const { data: signed, error: signedError } = await storage.storage.from(bucket).createSignedUrl(path, 3600);
+        let asset = result?.data?.assets?.[0] || result?.data?.result?.assets?.[0];
+        if (result?.data?.task_id) {
+          const taskUrl = "https://api.cloudinary.com/v2/generate/" + encodeURIComponent(cloudName) + "/tasks/" + encodeURIComponent(result.data.task_id);
+          let task: any = null;
+          for (let attempt = 0; attempt < 24; attempt++) {
+            await new Promise((resolve) => setTimeout(resolve, 2500));
+            const poll = await fetch(taskUrl, { headers: { "Authorization": authHeader }, signal: AbortSignal.timeout(15000) });
+            task = await poll.json().catch(() => ({}));
+            if (!poll.ok) break;
+            const status = String(task?.data?.status || "").toLowerCase();
+            if (status === "completed" || status === "succeeded" || task?.data?.result?.assets?.length) {
+              asset = task?.data?.result?.assets?.[0] || task?.data?.assets?.[0];
+              break;
+            }
+            if (status === "failed") break;
+          }
+          if (!asset) return reply({ error: "Cloudinary image task did not finish in time. You can retry this scene.", failedScene: i + 1, completedScenes: output.length, taskStatus: task?.data?.status || "pending" }, 504);
+        }
+        const cloudUrl = asset?.storage?.secure_url || asset?.secure_url;
+        if (!cloudUrl) return reply({ error: "Cloudinary completed the request but returned no image URL.", failedScene: i + 1, completedScenes: output.length }, 502);
+        const imageResponse = await fetch(cloudUrl, { signal: AbortSignal.timeout(30000) });
+        if (!imageResponse.ok) return reply({ error: "Could not retrieve the generated Cloudinary image." }, 502);
+        const imageBytes = new Uint8Array(await imageResponse.arrayBuffer());
+        if (!imageBytes.length || imageBytes.length > 20 * 1024 * 1024) return reply({ error: "Generated image is empty or exceeds the 20 MB storage limit." }, 502);
+        const path = userId + "/story-studio/" + Date.now() + "-" + crypto.randomUUID() + "-" + (i + 1) + ".png";
+        const { error: uploadError } = await admin.storage.from(bucket).upload(path, imageBytes, { contentType: "image/png", upsert: false });
+        if (uploadError) return reply({ error: "Generated image could not be copied into private video storage: " + uploadError.message }, 500);
+        const { data: signed, error: signedError } = await admin.storage.from(bucket).createSignedUrl(path, 3600);
         if (signedError || !signed?.signedUrl) return reply({ error: "Image saved, but a preview link could not be created." }, 500);
-        output.push({ scene: i + 1, path, signedUrl: signed.signedUrl, mimeType });
+        output.push({ scene: i + 1, path, signedUrl: signed.signedUrl, mimeType: "image/png", cloudinaryUrl: cloudUrl });
       }
-      return reply({ ok: true, images: output, expiresInSeconds: 3600, model: imageModel });
+      return reply({ ok: true, images: output, expiresInSeconds: 3600, provider: "cloudinary" });
     }
 
-    if (action !== "create") return reply({ error: "Use action=script, create, generate-images or health." }, 400);
-    const prompt = String(body.prompt || "").trim().slice(0, 3000);
-    if (!prompt) return reply({ error: "Describe the video idea first." }, 400);
-    const sceneCount = clampInt(body.sceneCount, 3, 5, 4);
-    const durationSeconds = clampInt(body.durationSeconds, 3, 6, 4);
-    const aspectRatio = ["16:9", "9:16", "1:1"].includes(body.aspectRatio) ? body.aspectRatio : "9:16";
-    const schema = {
-      type: "OBJECT",
-      properties: {
-        title: { type: "STRING" }, overall_style: { type: "STRING" }, continuity_notes: { type: "STRING" },
-        scenes: { type: "ARRAY", items: { type: "OBJECT", properties: {
-          scene: { type: "INTEGER" }, duration_seconds: { type: "INTEGER" },
-          prompt: { type: "STRING" }, voiceover: { type: "STRING" }, imagePrompt: { type: "STRING" }, caption: { type: "STRING" }, suggestedMotion: { type: "STRING" },
-        }, required: ["scene", "duration_seconds", "prompt", "voiceover", "imagePrompt", "caption", "suggestedMotion"] } },
-      },
-      required: ["title", "overall_style", "continuity_notes", "scenes"],
-    };
-    const instruction = [
-      "You are a professional short-form film director and visual storyboard artist.",
-      `Create exactly ${sceneCount} connected scenes for a ${aspectRatio} video. Each scene should be ${durationSeconds} seconds.`,
-      "Create a coherent mini-story with a strong opening, development, and ending.",
-      "Maintain exact character identity, face, hair, clothing, age appearance, props, environment and lighting continuity in every scene.",
-      "Vary composition across wide establishing shot, medium action shot and close-up. Describe subject, action, lens feel, camera angle, lighting, atmosphere and realistic details.",
-      "The prompt and imagePrompt must both contain a detailed standalone photorealistic visual prompt for that shot. Keep voiceover separate from the image prompt. Do not ask the image model to draw captions, text, logos or watermarks.",
-      "Write a concise voiceover line for each scene, as a separate field.",
-      "Captions must be short subtitles. suggestedMotion must be exactly one of: Slow Zoom In, Slow Zoom Out, Pan Left, Pan Right.",
-      "Return valid JSON matching the supplied schema.",
-      "Story: " + prompt,
-    ].join("\n");
-    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: instruction }] }],
-        generationConfig: { responseMimeType: "application/json", responseSchema: schema, temperature: 0.55, maxOutputTokens: 3500 },
-      }),
-      signal: AbortSignal.timeout(45000),
-    });
-    const result: any = await response.json().catch(() => ({}));
-    if (!response.ok) return reply({ error: result?.error?.message || `Gemini returned HTTP ${response.status}` }, 502);
-    const text = result?.candidates?.[0]?.content?.parts?.map((p: any) => p.text || "").join("") || "";
-    let storyboard: any;
-    try { storyboard = JSON.parse(text); } catch { return reply({ error: "Gemini returned an invalid storyboard. Try again with a simpler idea." }, 502); }
-    if (!Array.isArray(storyboard.scenes) || storyboard.scenes.length !== sceneCount) {
-      return reply({ error: "Gemini did not return the requested number of scenes. Please try again." }, 502);
-    }
-    storyboard.scenes = storyboard.scenes.map((scene: any, index: number) => ({
-      scene: index + 1,
-      duration_seconds: clampInt(scene.duration_seconds, 3, 6, durationSeconds),
-      prompt: String(scene.prompt || scene.imagePrompt || "").slice(0, 3000),
-      voiceover: String(scene.voiceover || "").slice(0, 500),
-      imagePrompt: String(scene.imagePrompt || scene.prompt || "").slice(0, 3000),
-      caption: String(scene.caption || "").slice(0, 180),
-      suggestedMotion: ["Slow Zoom In", "Slow Zoom Out", "Pan Left", "Pan Right"].includes(scene.suggestedMotion) ? scene.suggestedMotion : "Slow Zoom In",
-    }));
-    return reply({ ok: true, storyboard });
+    return reply({ error: "Use action=script, create, generate-images or health." }, 400);
   } catch (error) {
-    return reply({ error: error instanceof Error ? error.message : "Storyboard generation failed." }, 500);
+    const message = error instanceof Error ? error.message : "AI studio request failed.";
+    console.error("ai-storyboard unhandled error", message);
+    return reply({ error: message }, 500);
   }
 });
