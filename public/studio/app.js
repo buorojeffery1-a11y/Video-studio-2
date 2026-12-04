@@ -174,15 +174,22 @@ async function assembleGeneratedFilm(){
   if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){$("assembly-status").textContent="This browser cannot record a canvas video. Try the latest Chrome browser.";return;}
   const button=$("assemble-video");button.disabled=true;$("final-video-link").hidden=true;$("assembly-status").textContent="Preparing scene clips for assembly…";
   const [width,height]=dims(),out=document.createElement("canvas");out.width=width;out.height=height;const outCtx=out.getContext("2d");const stream=out.captureStream(24);let audioContext=null,audioDestination=null,recorder=null;
-  const chunks=[];let failedAudio=false;
+  const chunks=[];let failedAudio=false;const audioSources=[];
   const mime=["video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"].find(type=>MediaRecorder.isTypeSupported(type));
   if(!mime){button.disabled=false;$("assembly-status").textContent="This browser does not support WebM recording.";return;}
   try{
-    try{audioContext=new AudioContext();await audioContext.resume();audioDestination=audioContext.createMediaStreamDestination();stream.addTrack(audioDestination.stream.getAudioTracks()[0]);}catch(_){failedAudio=true;}
+    try{
+      audioContext=new AudioContext();await audioContext.resume();audioDestination=audioContext.createMediaStreamDestination();stream.addTrack(audioDestination.stream.getAudioTracks()[0]);
+      for(const track of [{file:musicFile,volume:Number($("music-volume")?.value||35)/100,loop:true},{file:voiceoverFile,volume:Number($("voice-volume")?.value||100)/100,loop:false}]){
+        if(!track.file)continue;
+        try{const buffer=await audioContext.decodeAudioData(await track.file.arrayBuffer());const source=audioContext.createBufferSource(),gain=audioContext.createGain();source.buffer=buffer;source.loop=track.loop;gain.gain.value=track.volume;source.connect(gain);gain.connect(audioDestination);audioSources.push(source);}
+        catch(_){failedAudio=true;}
+      }
+    }catch(_){failedAudio=true;}
     recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:6000000,audioBitsPerSecond:128000});
     recorder.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};
     const stopped=new Promise((resolve,reject)=>{recorder.onstop=resolve;recorder.onerror=()=>reject(new Error("The browser stopped recording unexpectedly."));});
-    recorder.start(1000);
+    recorder.start(1000);for(const source of audioSources){try{source.start(0);}catch(_){failedAudio=true;}}
     for(let i=0;i<clips.length;i++){
       const scene=clips[i];$("assembly-status").textContent="Assembling scene "+(i+1)+" of "+clips.length+"…";
       const video=document.createElement("video");video.crossOrigin="anonymous";video.playsInline=true;video.preload="auto";video.muted=false;video.src=scene.videoUrl;
@@ -208,7 +215,7 @@ async function assembleGeneratedFilm(){
     const url=URL.createObjectURL(blob),link=$("final-video-link");link.href=url;link.download="my-ai-film.webm";link.textContent="Download your finished video · "+(blob.size/1024/1024).toFixed(1)+" MB";link.hidden=false;
     $("assembly-status").textContent="Your complete film is assembled. The generated scene audio is included when the browser supports audio capture."+(failedAudio?" Some audio tracks may not have been captured on this browser.":"");
   }catch(error){if(recorder&&recorder.state!=="inactive"){try{recorder.stop();}catch(_){}}$("assembly-status").textContent=error?.message||"Could not assemble the final film. Try again.";}
-  finally{if(audioContext){try{await audioContext.close();}catch(_){}}button.disabled=false;}
+  finally{for(const source of audioSources){try{source.stop();}catch(_){}}if(audioContext){try{await audioContext.close();}catch(_){}}button.disabled=false;}
 }
 $("assemble-video").addEventListener("click",assembleGeneratedFilm);
 $("demo").addEventListener("change",()=>{
