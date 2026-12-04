@@ -133,20 +133,20 @@ async function buildAiStoryboard(){
 }
 async function runAiImages(){
   if(!scenes.length)return;
-  if(!window.confirm("Generate "+scenes.length+" scene images? Each image is a separate Gemini request and may use API quota or incur charges."))return;
+  if(!window.confirm("Generate "+scenes.length+" scene images? Cloudinary will generate each image. This uses your image-generation credits."))return;
   const {data:{session}}=await supabase.auth.getSession();if(!session){$("status").textContent="Please sign in again before generating images.";return;}
   $("generate-images").disabled=true;$("generate-video").hidden=true;$("generate-video").disabled=true;
   try{
     const referenceData=await aiReferenceData();let completed=0;
     for(let i=0;i<scenes.length;i++){
-      const scene=scenes[i];$("status").textContent="Generating scene image "+(i+1)+" of "+scenes.length+"…";
+      const scene=scenes[i];$("status").textContent="Creating scene image "+(i+1)+" of "+scenes.length+"…";
       const {data,error}=await invokeAiFunction("ai-storyboard",{body:{action:"generate-images",scenes:[{prompt:scene.prompt,imagePrompt:scene.imagePrompt,caption:scene.caption}],aspectRatio:$("ratio").value,mood:$("mood").value,reference:referenceData}});
-      if(error)throw error;if(!data?.ok||!Array.isArray(data.images)||!data.images[0]?.signedUrl)throw new Error(data?.error||"No image was returned for scene "+(i+1)+".");
+      if(error)throw error;if(!data?.ok||!Array.isArray(data.images)||!data.images[0]?.signedUrl||!data.images[0]?.path)throw new Error(data?.error||"No image was returned for scene "+(i+1)+".");
       const item=data.images[0];scene.imageUrl=item.signedUrl;scene.imagePath=item.path||null;
       await new Promise((resolve,reject)=>{const img=new Image();img.crossOrigin="anonymous";img.onload=()=>{scene.imageObj=img;renderTimeline();if(scenes[selected]===scene)drawScene(scene,0,selected);resolve(true);};img.onerror=()=>reject(new Error("Scene "+(i+1)+" image preview could not load."));img.src=item.signedUrl;});
       completed++;$("status").textContent="Scene image "+completed+" of "+scenes.length+" is ready and visible in your storyboard.";
     }
-    const allReady=scenes.length>0&&scenes.every(scene=>scene.imageObj&&scene.imageUrl);
+    const allReady=scenes.length>0&&scenes.every(scene=>scene.imageObj&&scene.imageUrl&&scene.imagePath);
     if(!allReady)throw new Error("Some scene images are missing. Regenerate the missing images before video generation.");
     $("generate-video").hidden=false;$("generate-video").disabled=false;
     $("status").textContent="All "+completed+" scene images are visible. Review your storyboard, then kickstart video generation.";renderTimeline();
@@ -154,38 +154,25 @@ async function runAiImages(){
   finally{$("generate-images").disabled=false;}
 }
 async function kickstartVideoGeneration(){
-  if(!scenes.length||!scenes.every(scene=>scene.imageObj&&scene.imageUrl)){ $("status").textContent="Generate and review every scene image before starting video generation.";return; }
-  const confirmed=window.confirm("Kickstart video generation for "+scenes.length+" scenes? Video requests will be sent to Agnes Video 2.5 Flash using each approved scene image as its starting frame. Provider quotas, queue limits and charges may apply. Continue?");
+  if(!scenes.length||!scenes.every(scene=>scene.imageObj&&scene.imageUrl&&scene.imagePath)){
+    $("status").textContent="Generate and review every scene image before rendering your video.";
+    return;
+  }
+  const confirmed=window.confirm("Render your finished video using your own built-in motion engine? This uses your browser's canvas renderer, camera movement, 2.5D depth, subject masks, captions and audio. No external video-generation API will be called.");
   if(!confirmed)return;
-  const {data:{session}}=await supabase.auth.getSession();if(!session){$("status").textContent="Please sign in again before video generation.";return;}
-  const button=$("generate-video"),results=$("video-results"),list=$("video-clip-list");button.disabled=true;results.hidden=false;list.replaceChildren();$("assemble-video").hidden=true;$("final-video-link").hidden=true;
-  const clipCards=[];
-  scenes.forEach((scene,i)=>{const card=document.createElement("article");card.className="video-clip";const title=document.createElement("b");title.textContent="Scene "+(i+1)+" · "+(scene.title||"Scene");const state=document.createElement("small");state.textContent=scene.videoUrl?"Video ready · 5 seconds":"Waiting to start…";card.append(title,state);if(scene.videoUrl){const player=document.createElement("video");player.controls=true;player.playsInline=true;player.preload="metadata";player.src=scene.videoUrl;card.insertBefore(player,state);const link=document.createElement("a");link.href=scene.videoUrl;link.target="_blank";link.rel="noopener";link.textContent="Open generated clip";card.append(link);}list.append(card);clipCards.push({card,state});});
+  const button=$("generate-video");
+  button.disabled=true;
+  button.textContent="Rendering with your motion engine…";
+  $("status").textContent="Your software is animating the approved scene images and preparing the finished film…";
   try{
-    for(let i=0;i<scenes.length;i++){
-      const scene=scenes[i],ui=clipCards[i];if(scene.videoUrl)continue;ui.state.textContent="Preparing secure video job…";$("status").textContent="Generating moving scene "+(i+1)+" of "+scenes.length+". Keep this page open.";
-      const prompt=[scene.prompt||scene.imagePrompt||approvedScript,"Animate the action naturally while preserving the exact subject identity, clothing, environment and visual style from the supplied starting frame.","Camera direction: "+(scene.motion||"subtle cinematic movement"),"No text, subtitles, logos or watermarks.","Scene narration context: "+(scene.caption||"")].join(" ").slice(0,500);
-      const {data:created,error:createError}=await supabase.from("generation_jobs").insert({provider:"personal",model:"agnes-video-2.5-flash",mode:"image_to_video",prompt,aspect_ratio:$("ratio").value,duration_seconds:5,status:"queued",provider_metadata:{first_frame_path:scene.imagePath,scene_number:i+1,scene_title:scene.title||"Scene "+(i+1)}}).select("id").single();
-      if(createError||!created?.id)throw createError||new Error("Could not create the video job.");
-      const {data:started,error:startError}=await supabase.functions.invoke("personal-video-generate",{body:{action:"start",jobId:created.id}});
-      if(startError||!started?.ok)throw startError||new Error(started?.error||"The video provider did not accept this scene.");
-      ui.state.textContent="Submitted to Agnes. Waiting for the video…";
-      let finished=null;
-      for(let attempt=0;attempt<48;attempt++){
-        await new Promise(resolve=>setTimeout(resolve,7000));
-        const {data:status,error:statusError}=await supabase.functions.invoke("personal-video-generate",{body:{action:"status",jobId:created.id}});
-        if(statusError)throw statusError;
-        if(status?.status==="completed"&&status.videoUrl){finished=status;break;}
-        if(status?.status==="failed")throw new Error(status.error||"The provider could not generate this scene.");
-        ui.state.textContent="Generating… "+(status?.progress?status.progress+"%":"queued / processing");
-      }
-      if(!finished)throw new Error("This scene is still processing. You can check its status again later.");
-      scene.videoUrl=finished.videoUrl;const player=document.createElement("video");player.controls=true;player.playsInline=true;player.preload="metadata";player.src=finished.videoUrl;ui.card.insertBefore(player,ui.state);ui.state.textContent="Video ready · 5 seconds";
-      const link=document.createElement("a");link.href=finished.videoUrl;link.target="_blank";link.rel="noopener";link.textContent="Open generated clip";ui.card.append(link);
-    }
-    $("status").textContent="All "+scenes.length+" moving scene clips are ready. You can review each clip below.";
-  }catch(error){$("status").textContent=error?.message||"Video generation stopped. Completed clips remain available below.";}
-  finally{button.disabled=false;button.textContent="Generate video again ▶";if(scenes.length&&scenes.every(scene=>scene.videoUrl))$("assemble-video").hidden=false;}
+    await exportVideo();
+    button.textContent="Render video again ▶";
+  }catch(error){
+    $("status").textContent=error?.message||"The built-in video renderer could not finish. Your scene images remain available.";
+    button.textContent="Try rendering again ▶";
+  }finally{
+    button.disabled=false;
+  }
 }
 async function assembleGeneratedFilm(){
   const clips=scenes.filter(scene=>scene.videoUrl);if(!scenes.length||clips.length!==scenes.length){$("assembly-status").textContent="Finish generating every scene clip before assembling the film.";return;}
