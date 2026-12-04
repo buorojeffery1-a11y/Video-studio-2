@@ -70,7 +70,7 @@ Deno.serve(async (req: Request) => {
     const jobId = String(body.jobId || "");
     if (!jobId) return reply({ error: "A generation job ID is required." }, 400);
     const { data: job, error: readError } = await sb.from("generation_jobs")
-      .select("id,user_id,provider,model,prompt,aspect_ratio,duration_seconds,status,provider_task_id,output_path")
+      .select("id,user_id,provider,model,mode,prompt,aspect_ratio,duration_seconds,status,provider_task_id,output_path,provider_metadata")
       .eq("id", jobId).eq("user_id", user.id).single();
     if (readError || !job || job.provider !== "personal") return reply({ error: "Personal generation job not found." }, 404);
 
@@ -81,10 +81,19 @@ Deno.serve(async (req: Request) => {
       const prompt = String(job.prompt || "").trim().slice(0, 512);
       if (!prompt) return reply({ error: "A video prompt is required." }, 400);
       const ratio = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"].includes(String(job.aspect_ratio)) ? String(job.aspect_ratio) : "16:9";
+      const metadata = job.provider_metadata && typeof job.provider_metadata === "object" ? job.provider_metadata : {};
+      const firstFrame = String((metadata as Record<string, unknown>).first_frame_url || "").trim();
+      if (job.mode === "image_to_video" && !firstFrame) return reply({ error: "This image-to-video job is missing its approved storyboard image." }, 400);
+      if (firstFrame) {
+        const frameUrl = new URL(firstFrame);
+        if (frameUrl.protocol !== "https:" || frameUrl.hostname !== "tehaawsgcujzudsfpoop.supabase.co" || !frameUrl.pathname.startsWith("/storage/v1/object/sign/video-studio-media/")) {
+          return reply({ error: "The storyboard image URL is not a trusted Video Studio storage link." }, 400);
+        }
+      }
       const upstream = await fetch(API_BASE + "/v1/videos", {
         method: "POST",
         headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" },
-        body: JSON.stringify({ model: MODEL, prompt, mode: "text", seconds: String(duration), size: "720P", aspect_ratio: ratio, n: 1 }),
+        body: JSON.stringify({ model: MODEL, prompt, mode: firstFrame ? "keyframe" : "text", ...(firstFrame ? { first_frame: firstFrame } : {}), seconds: String(duration), size: "720P", aspect_ratio: ratio, n: 1 }),
         signal: AbortSignal.timeout(30000),
       });
       const data = await upstream.json().catch(() => ({}));

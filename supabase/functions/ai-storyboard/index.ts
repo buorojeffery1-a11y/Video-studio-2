@@ -61,6 +61,43 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    if (action === "script") {
+      const idea = String(body.prompt || "").trim().slice(0, 3000);
+      const previous = String(body.previousScript || "").trim().slice(0, 6000);
+      const notes = String(body.revisionNotes || "").trim().slice(0, 1200);
+      if (!idea && !previous) return reply({ error: "Describe your video idea first." }, 400);
+      const instruction = [
+        "You are a collaborative short-film script assistant for a creator. Turn the user's idea into a clear, shootable short-video script.",
+        "Keep the creator's core idea. Use a strong opening hook, clear visual actions, logical progression and satisfying ending.",
+        "Write narration/dialogue separately from visual directions. Avoid vague filler. Keep it suitable for a short social video.",
+        previous ? "Revise this existing script while preserving what works:\n" + previous : "Create a first script draft from this idea: " + idea,
+        notes ? "Creator's requested changes: " + notes : "",
+        "Return JSON with title, logline, script, characters, and visual_direction. Script should be divided into numbered scenes with concise action and narration/dialogue.",
+      ].filter(Boolean).join("\n\n");
+      const scriptSchema = { type: "OBJECT", properties: {
+        title: { type: "STRING" }, logline: { type: "STRING" }, script: { type: "STRING" },
+        characters: { type: "STRING" }, visual_direction: { type: "STRING" },
+      }, required: ["title", "logline", "script", "characters", "visual_direction"] };
+      const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", {
+        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: instruction }] }], generationConfig: { responseMimeType: "application/json", responseSchema: scriptSchema, temperature: 0.65, maxOutputTokens: 2200 } }),
+        signal: AbortSignal.timeout(45000),
+      });
+      const result: any = await response.json().catch(() => ({}));
+      if (!response.ok) return reply({ error: result?.error?.message || `Gemini returned HTTP ${response.status}` }, 502);
+      const output = result?.candidates?.[0]?.content?.parts?.map((part: any) => part.text || "").join("") || "";
+      let draft: any;
+      try { draft = JSON.parse(output); } catch { return reply({ error: "The AI script response was incomplete. Please try again." }, 502); }
+      if (!String(draft.script || "").trim()) return reply({ error: "The AI returned an empty script. Please try again." }, 502);
+      return reply({ ok: true, draft: {
+        title: String(draft.title || "Untitled video").slice(0, 160),
+        logline: String(draft.logline || "").slice(0, 500),
+        script: String(draft.script || "").slice(0, 6000),
+        characters: String(draft.characters || "").slice(0, 1200),
+        visual_direction: String(draft.visual_direction || "").slice(0, 1200),
+      } });
+    }
+
     if (action === "generate-images") {
       const scenes = Array.isArray(body.scenes) ? body.scenes.slice(0, 5) : [];
       if (!scenes.length) return reply({ error: "Provide at least one storyboard scene." }, 400);
@@ -129,7 +166,7 @@ Deno.serve(async (req: Request) => {
       return reply({ ok: true, images: output, expiresInSeconds: 3600, model: imageModel });
     }
 
-    if (action !== "create") return reply({ error: "Use action=create, generate-images or health." }, 400);
+    if (action !== "create") return reply({ error: "Use action=script, create, generate-images or health." }, 400);
     const prompt = String(body.prompt || "").trim().slice(0, 3000);
     if (!prompt) return reply({ error: "Describe the video idea first." }, 400);
     const sceneCount = clampInt(body.sceneCount, 3, 5, 4);

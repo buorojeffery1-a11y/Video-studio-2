@@ -6,7 +6,7 @@ const palettes = {warm:["#192b38","#b66b42","#eabf84"],neon:["#071b31","#5d2c86"
 const titles=["A hidden entrance","The first step","A world revealed","A new beginning","Beyond the horizon"];
 const captions=["A doorway opens beneath the city.","A curious explorer steps into the unknown.","A forgotten garden glows beneath the stars.","A new world waits beyond the doorway.","The journey has only just begun."];
 const motions=["in","left","right","out","in"];
-let scenes=[],selected=0,playing=true,playStart=performance.now(),pausedAt=0,reference=null,exporting=false,painting=false,paintPointer=null,subjectSelection=false,segmenterPromise=null,musicFile=null,voiceoverFile=null,activeAudioContext=null,voiceRecorder=null,voiceRecordingStream=null,voiceChunks=[],voicePreviewUrl=null;
+let scenes=[],selected=0,playing=true,playStart=performance.now(),pausedAt=0,reference=null,exporting=false,painting=false,paintPointer=null,subjectSelection=false,segmenterPromise=null,musicFile=null,voiceoverFile=null,activeAudioContext=null,voiceRecorder=null,voiceRecordingStream=null,voiceChunks=[],voicePreviewUrl=null,approvedScript="";
 const canvas=$("stage"),ctx=canvas.getContext("2d");
 const motionCanvas=document.createElement("canvas"),motionCtx=motionCanvas.getContext("2d");
 const depthCanvas=document.createElement("canvas"),foregroundCanvas=document.createElement("canvas");
@@ -85,54 +85,108 @@ async function aiReferenceData(){
   const dataUrl = await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(reference);});
   return {mimeType:reference.type,data:String(dataUrl).split(",")[1]};
 }
-async function runAiStoryboard(){
-  const {data:{session}} = await supabase.auth.getSession();
+async function requestAiScript(revise=false){
+  const {data:{session}}=await supabase.auth.getSession();
   if(!session){$("status").textContent="Sign in to Video Studio first, then reopen the Creator.";return;}
-  $("create").disabled=true;$("status").textContent="Creating your AI storyboard…";
+  const button=revise?$("improve-script"):$ ("create");
+  button.disabled=true;$("status").textContent=revise?"The AI is revising your script…":"The AI is writing your first script draft…";
   try{
-    const {data,error}=await supabase.functions.invoke("ai-storyboard",{body:{action:"create",prompt:$("story").value+" Visual mood: "+$("mood").selectedOptions[0].textContent,sceneCount:Number($("count").value),durationSeconds:4,aspectRatio:$("ratio").value}});
-    if(error)throw error;
-    if(!data || !data.ok || !data.storyboard || !Array.isArray(data.storyboard.scenes))throw new Error(data?.error||"The storyboard response was incomplete.");
-    scenes=data.storyboard.scenes.map((s,i)=>({title:"Scene "+(i+1),caption:s.caption||s.voiceover||"",motion:aiMotion(s.suggestedMotion),duration:Number(s.duration_seconds)||4,seed:i+1,prompt:s.prompt||"",imagePrompt:s.imagePrompt||s.prompt||"",imageObj:null,imageUrl:null}));
-    selected=0;playing=true;pausedAt=0;playStart=performance.now();
-    $("generate-images").hidden=false;$("generate-images").disabled=false;
-    $("status").textContent="AI storyboard ready. Review it, then choose Generate scene images when you are ready.";
-    renderTimeline();updateEditor();resize();
+    const {data,error}=await supabase.functions.invoke("ai-storyboard",{body:{action:"script",prompt:$("story").value,previousScript:revise?$("script-editor").value:"",revisionNotes:revise?$("script-notes").value:""}});
+    if(error)throw error;if(!data?.ok||!data.draft?.script)throw new Error(data?.error||"The AI script response was incomplete.");
+    $("script-title").textContent=data.draft.title||"Your script draft";$("script-logline").textContent=data.draft.logline||"";$("script-editor").value=data.draft.script;
+    $("script-meta").textContent=[data.draft.characters?"Characters: "+data.draft.characters:"",data.draft.visual_direction?"Visual direction: "+data.draft.visual_direction:""].filter(Boolean).join(" · ");
+    $("script-workspace").hidden=false;$("script-notes").value="";$("status").textContent="Script draft ready. Edit it yourself or ask the AI for changes, then approve it.";
+  }catch(e){$("status").textContent=e.message||"AI script generation failed.";}
+  finally{button.disabled=false;}
+}
+async function buildAiStoryboard(){
+  const {data:{session}}=await supabase.auth.getSession();if(!session){$("status").textContent="Sign in to Video Studio first, then reopen the Creator.";return;}
+  approvedScript=$("script-editor").value.trim();if(!approvedScript){$("status").textContent="Add your script before approving it.";return;}
+  $("approve-script").disabled=true;$("status").textContent="Turning your approved script into a scene-by-scene storyboard…";
+  try{
+    const prompt=approvedScript+"\n\nCharacters and visual direction: "+$("script-meta").textContent+"\nVisual mood: "+$("mood").selectedOptions[0].textContent;
+    const {data,error}=await supabase.functions.invoke("ai-storyboard",{body:{action:"create",prompt,sceneCount:Number($("count").value),durationSeconds:4,aspectRatio:$("ratio").value}});
+    if(error)throw error;if(!data?.ok||!data.storyboard||!Array.isArray(data.storyboard.scenes))throw new Error(data?.error||"The storyboard response was incomplete.");
+    scenes=data.storyboard.scenes.map((scene,i)=>({title:"Scene "+(i+1),caption:scene.caption||scene.voiceover||"",motion:aiMotion(scene.suggestedMotion),duration:Number(scene.duration_seconds)||4,seed:i+1,prompt:scene.prompt||"",imagePrompt:scene.imagePrompt||scene.prompt||"",imageObj:null,imageUrl:null,subtitleStart:0,subtitleEnd:Number(scene.duration_seconds)||4}));
+    selected=0;playing=true;pausedAt=0;playStart=performance.now();$("script-workspace").hidden=true;$("generate-images").hidden=false;$("generate-images").disabled=false;$("generate-video").hidden=true;$("generate-video").disabled=true;
+    $("status").textContent="Storyboard ready. Review the scene order and prompts, then generate the scene images.";renderTimeline();updateEditor();resize();
   }catch(e){$("status").textContent=e.message||"AI storyboard failed.";}
-  finally{$("create").disabled=false;}
+  finally{$("approve-script").disabled=false;}
 }
 async function runAiImages(){
   if(!scenes.length)return;
-  if(!window.confirm("Generate "+scenes.length+" scene images? This sends requests to Gemini and may use API quota or incur charges."))return;
-  const {data:{session}}=await supabase.auth.getSession();
-  if(!session){$("status").textContent="Please sign in again before generating images.";return;}
-  $("generate-images").disabled=true;$("status").textContent="Generating scene images…";
+  if(!window.confirm("Generate "+scenes.length+" scene images? Each image is a separate Gemini request and may use API quota or incur charges."))return;
+  const {data:{session}}=await supabase.auth.getSession();if(!session){$("status").textContent="Please sign in again before generating images.";return;}
+  $("generate-images").disabled=true;$("generate-video").hidden=true;$("generate-video").disabled=true;
   try{
-    const referenceData=await aiReferenceData();
-    const {data,error}=await supabase.functions.invoke("ai-storyboard",{body:{action:"generate-images",scenes:scenes.map(s=>({prompt:s.prompt,imagePrompt:s.imagePrompt,caption:s.caption})),aspectRatio:$("ratio").value,mood:$("mood").value,reference:referenceData}});
-    if(error)throw error;
-    if(!data || !data.ok || !Array.isArray(data.images))throw new Error(data?.error||"No scene images were returned.");
-    for(const item of data.images){
-      const scene=scenes[(Number(item.scene)||1)-1];if(!scene||!item.signedUrl)continue;
-      scene.imageUrl=item.signedUrl;
-      const img=new Image();img.crossOrigin="anonymous";
-      img.onload=()=>{scene.imageObj=img;if(scenes[selected]===scene)drawScene(scene,0,selected);};
-      img.onerror=()=>{$("status").textContent="An image preview could not load. Try generating that scene again.";};
-      img.src=item.signedUrl;
+    const referenceData=await aiReferenceData();let completed=0;
+    for(let i=0;i<scenes.length;i++){
+      const scene=scenes[i];$("status").textContent="Generating scene image "+(i+1)+" of "+scenes.length+"…";
+      const {data,error}=await supabase.functions.invoke("ai-storyboard",{body:{action:"generate-images",scenes:[{prompt:scene.prompt,imagePrompt:scene.imagePrompt,caption:scene.caption}],aspectRatio:$("ratio").value,mood:$("mood").value,reference:referenceData}});
+      if(error)throw error;if(!data?.ok||!Array.isArray(data.images)||!data.images[0]?.signedUrl)throw new Error(data?.error||"No image was returned for scene "+(i+1)+".");
+      const item=data.images[0];scene.imageUrl=item.signedUrl;scene.imagePath=item.path||null;
+      await new Promise((resolve,reject)=>{const img=new Image();img.crossOrigin="anonymous";img.onload=()=>{scene.imageObj=img;renderTimeline();if(scenes[selected]===scene)drawScene(scene,0,selected);resolve(true);};img.onerror=()=>reject(new Error("Scene "+(i+1)+" image preview could not load."));img.src=item.signedUrl;});
+      completed++;$("status").textContent="Scene image "+completed+" of "+scenes.length+" is ready and visible in your storyboard.";
     }
-    $("status").textContent="Generated "+data.images.length+" scene image(s). Loading them into the preview…";
-  }catch(e){$("status").textContent=e.message||"Image generation failed.";}
+    const allReady=scenes.length>0&&scenes.every(scene=>scene.imageObj&&scene.imageUrl);
+    if(!allReady)throw new Error("Some scene images are missing. Regenerate the missing images before video generation.");
+    $("generate-video").hidden=false;$("generate-video").disabled=false;
+    $("status").textContent="All "+completed+" scene images are visible. Review your storyboard, then kickstart video generation.";renderTimeline();
+  }catch(e){$("status").textContent=e.message||"Image generation failed. Completed scene images are still saved in the storyboard.";}
   finally{$("generate-images").disabled=false;}
+}
+async function kickstartVideoGeneration(){
+  if(!scenes.length||!scenes.every(scene=>scene.imageObj&&scene.imageUrl)){ $("status").textContent="Generate and review every scene image before starting video generation.";return; }
+  const confirmed=window.confirm("Kickstart video generation for "+scenes.length+" scenes? Video requests will be sent to Agnes Video 2.5 Flash using each approved scene image as its starting frame. Provider quotas, queue limits and charges may apply. Continue?");
+  if(!confirmed)return;
+  const {data:{session}}=await supabase.auth.getSession();if(!session){$("status").textContent="Please sign in again before video generation.";return;}
+  const button=$("generate-video"),results=$("video-results"),list=$("video-clip-list");button.disabled=true;results.hidden=false;list.replaceChildren();
+  const clipCards=[];
+  scenes.forEach((scene,i)=>{const card=document.createElement("article");card.className="video-clip";const title=document.createElement("b");title.textContent="Scene "+(i+1)+" · "+(scene.title||"Scene");const state=document.createElement("small");state.textContent="Waiting to start…";card.append(title,state);list.append(card);clipCards.push({card,state});});
+  try{
+    for(let i=0;i<scenes.length;i++){
+      const scene=scenes[i],ui=clipCards[i];ui.state.textContent="Preparing secure video job…";$("status").textContent="Generating moving scene "+(i+1)+" of "+scenes.length+". Keep this page open.";
+      const prompt=[scene.prompt||scene.imagePrompt||approvedScript,"Animate the action naturally while preserving the exact subject identity, clothing, environment and visual style from the supplied starting frame.","Camera direction: "+(scene.motion||"subtle cinematic movement"),"No text, subtitles, logos or watermarks.","Scene narration context: "+(scene.caption||"")].join(" ").slice(0,500);
+      const {data:created,error:createError}=await supabase.from("generation_jobs").insert({provider:"personal",model:"agnes-video-2.5-flash",mode:"image_to_video",prompt,aspect_ratio:$("ratio").value,duration_seconds:5,status:"queued",provider_metadata:{first_frame_url:scene.imageUrl,scene_number:i+1,scene_title:scene.title||"Scene "+(i+1)}}).select("id").single();
+      if(createError||!created?.id)throw createError||new Error("Could not create the video job.");
+      const {data:started,error:startError}=await supabase.functions.invoke("personal-video-generate",{body:{action:"start",jobId:created.id}});
+      if(startError||!started?.ok)throw startError||new Error(started?.error||"The video provider did not accept this scene.");
+      ui.state.textContent="Submitted to Agnes. Waiting for the video…";
+      let finished=null;
+      for(let attempt=0;attempt<48;attempt++){
+        await new Promise(resolve=>setTimeout(resolve,7000));
+        const {data:status,error:statusError}=await supabase.functions.invoke("personal-video-generate",{body:{action:"status",jobId:created.id}});
+        if(statusError)throw statusError;
+        if(status?.status==="completed"&&status.videoUrl){finished=status;break;}
+        if(status?.status==="failed")throw new Error(status.error||"The provider could not generate this scene.");
+        ui.state.textContent="Generating… "+(status?.progress?status.progress+"%":"queued / processing");
+      }
+      if(!finished)throw new Error("This scene is still processing. You can check its status again later.");
+      scene.videoUrl=finished.videoUrl;const player=document.createElement("video");player.controls=true;player.playsInline=true;player.preload="metadata";player.src=finished.videoUrl;ui.card.insertBefore(player,ui.state);ui.state.textContent="Video ready · 5 seconds";
+      const link=document.createElement("a");link.href=finished.videoUrl;link.target="_blank";link.rel="noopener";link.textContent="Open generated clip";ui.card.append(link);
+    }
+    $("status").textContent="All "+scenes.length+" moving scene clips are ready. You can review each clip below.";
+  }catch(error){$("status").textContent=error?.message||"Video generation stopped. Completed clips remain available below.";}
+  finally{button.disabled=false;button.textContent="Generate video again ▶";}
 }
 $("demo").addEventListener("change",()=>{
   $("mode-label").textContent=$("demo").value==="ai"?"AI mode":"Offline demo";
-  $("generate-images").hidden=true;
+  $("generate-images").hidden=true;$("generate-video").hidden=true;$("script-workspace").hidden=true;
 });
 document.addEventListener("click",e=>{
   if(e.target.closest("#create") && $("demo").value==="ai"){
-    e.preventDefault();e.stopImmediatePropagation();runAiStoryboard();
+    e.preventDefault();e.stopImmediatePropagation();requestAiScript(false);
+  }
+  if(e.target.closest("#improve-script")){
+    e.preventDefault();e.stopImmediatePropagation();requestAiScript(true);
+  }
+  if(e.target.closest("#approve-script")){
+    e.preventDefault();e.stopImmediatePropagation();buildAiStoryboard();
   }
   if(e.target.closest("#generate-images")){
     e.preventDefault();e.stopImmediatePropagation();runAiImages();
+  }
+  if(e.target.closest("#generate-video")){
+    e.preventDefault();e.stopImmediatePropagation();kickstartVideoGeneration();
   }
 },true);

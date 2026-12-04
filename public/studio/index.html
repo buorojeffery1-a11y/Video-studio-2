@@ -16,8 +16,21 @@
         <div class="field-grid"><div><label for="ratio">Aspect ratio</label><select id="ratio"><option value="9:16">9:16 · Vertical</option><option value="16:9">16:9 · YouTube</option><option value="1:1">1:1 · Square</option></select></div><div><label for="mood">Visual mood</label><select id="mood"><option value="warm">Cinematic warm</option><option value="neon">Neon cyberpunk</option><option value="noir">Moody noir</option><option value="storybook">Vibrant storybook</option></select></div></div>
         <div class="field-grid"><div><label for="count">Scene count</label><select id="count"><option>3</option><option selected>4</option><option>5</option></select></div><div><label for="demo">Working mode</label><select id="demo"><option value="offline">Offline demo</option><option value="ai">Gemini AI storyboard + images</option></select></div></div>
         <label class="upload" for="reference"><span class="upload-icon">＋</span><span><b>Character / subject reference</b><small>Optional image · JPG, PNG or WebP</small></span><input id="reference" type="file" accept="image/png,image/jpeg,image/webp"></label><div id="reference-name" class="file-note">No reference image selected</div>
-        <button id="create" class="primary full">Create storyboard <span>↗</span></button>
+        <button id="create" class="primary full">Ask AI to write my script <span>✦</span></button>
+        <section id="script-workspace" class="script-workspace" hidden>
+          <div class="script-head"><div><p class="eyebrow">AI SCRIPT ASSISTANT</p><h3 id="script-title">Your script draft</h3></div><span class="step-tag">REVIEW</span></div>
+          <p id="script-logline" class="script-logline"></p>
+          <label for="script-editor">Edit your script</label>
+          <textarea id="script-editor" rows="9" maxlength="6000" placeholder="Your AI-assisted script will appear here. Edit anything you want before approving it."></textarea>
+          <div class="script-meta" id="script-meta"></div>
+          <label for="script-notes">Ask the AI to change something (optional)</label>
+          <input id="script-notes" type="text" maxlength="1200" placeholder="e.g. Make the opening more surprising and shorten the ending.">
+          <button id="improve-script" type="button" class="quiet-button full">Improve this script with AI</button>
+          <button id="approve-script" type="button" class="primary full">Approve script & build storyboard <span>↗</span></button>
+        </section>
         <button id="generate-images" class="primary full" hidden disabled>Generate scene images <span>✦</span></button>
+        <button id="generate-video" class="primary full" hidden disabled>Generate video <span>▶</span></button>
+        <section id="video-results" class="video-results" hidden><div class="script-head"><div><p class="eyebrow">GENERATED CLIPS</p><h3>Your moving scenes</h3></div><span class="step-tag">VIDEO</span></div><div id="video-clip-list" class="video-clip-list"></div></section>
         <p class="fineprint">Offline mode uses local sample visuals. AI image generation runs only when you press its button and may use API quota.</p>
       </aside>
       <section class="panel preview-panel">
