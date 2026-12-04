@@ -2,3 +2,5 @@
 .focal-control{margin-top:14px;padding:12px;border:1px solid #2a3948;border-radius:11px;background:#0c131a}.focal-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.focal-head label{margin:0!important}.focal-control small{display:block;color:var(--muted);font-size:10px;line-height:1.5;margin-top:7px}.quiet-button{border:1px solid #344555;background:#17232d;color:#b9c8d3;border-radius:8px;padding:6px 10px;font-size:10px;cursor:pointer}#stage{cursor:crosshair}
 
 .subject-mask-control{margin-top:12px;padding:12px;border:1px solid #2a3948;border-radius:11px;background:#0c131a}.subject-mask-control small{display:block;color:var(--muted);font-size:10px;line-height:1.5;margin-top:7px}.subject-mask-control .brush-label{margin-top:12px!important}.subject-mask-control input[type=range]{width:100%;accent-color:var(--accent)}.subject-mask-control label b{float:right;color:var(--accent)}.quiet-button.active{background:#1d5145;border-color:var(--accent);color:#d9fff2}.clear-mask{margin-top:8px}
+
+.stage-caption,.stage-tag,.stage-vignette{pointer-events:none}
