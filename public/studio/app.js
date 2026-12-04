@@ -79,6 +79,24 @@ makeScenes(4);resize();requestAnimationFrame(renderAt);
 
 const aiModeClientReady = true;
 const aiMotion = v => v === "Pan Left" ? "left" : v === "Pan Right" ? "right" : v === "Slow Zoom Out" ? "out" : "in";
+async function invokeAiFunction(name, options){
+  const result = await supabase.functions.invoke(name, options);
+  if (result.error) {
+    let detail = "";
+    try {
+      const response = result.error.context;
+      if (response && typeof response.clone === "function") {
+        const payload = await response.clone().json();
+        detail = String(payload?.error || payload?.message || "");
+      }
+    } catch (_) {}
+    throw new Error(detail || result.error.message || "The AI service request failed.");
+  }
+  if (result.data?.ok === false || result.data?.error) {
+    throw new Error(String(result.data.error || "The AI service returned an unsuccessful response."));
+  }
+  return result;
+}
 async function aiReferenceData(){
   if(!reference) return null;
   if(reference.size > 5900000) throw new Error("Please choose a reference image smaller than 6 MB.");
@@ -91,7 +109,7 @@ async function requestAiScript(revise=false){
   const button=revise?$("improve-script"):$ ("create");
   button.disabled=true;$("status").textContent=revise?"The AI is revising your script…":"The AI is writing your first script draft…";
   try{
-    const {data,error}=await supabase.functions.invoke("ai-storyboard",{body:{action:"script",prompt:$("story").value,previousScript:revise?$("script-editor").value:"",revisionNotes:revise?$("script-notes").value:""}});
+    const {data,error}=await invokeAiFunction("ai-storyboard",{body:{action:"script",prompt:$("story").value,previousScript:revise?$("script-editor").value:"",revisionNotes:revise?$("script-notes").value:""}});
     if(error)throw error;if(!data?.ok||!data.draft?.script)throw new Error(data?.error||"The AI script response was incomplete.");
     $("script-title").textContent=data.draft.title||"Your script draft";$("script-logline").textContent=data.draft.logline||"";$("script-editor").value=data.draft.script;
     $("script-meta").textContent=[data.draft.characters?"Characters: "+data.draft.characters:"",data.draft.visual_direction?"Visual direction: "+data.draft.visual_direction:""].filter(Boolean).join(" · ");
@@ -105,7 +123,7 @@ async function buildAiStoryboard(){
   $("approve-script").disabled=true;$("status").textContent="Turning your approved script into a scene-by-scene storyboard…";
   try{
     const prompt=approvedScript+"\n\nCharacters and visual direction: "+$("script-meta").textContent+"\nVisual mood: "+$("mood").selectedOptions[0].textContent;
-    const {data,error}=await supabase.functions.invoke("ai-storyboard",{body:{action:"create",prompt,sceneCount:Number($("count").value),durationSeconds:4,aspectRatio:$("ratio").value}});
+    const {data,error}=await invokeAiFunction("ai-storyboard",{body:{action:"create",prompt,sceneCount:Number($("count").value),durationSeconds:4,aspectRatio:$("ratio").value}});
     if(error)throw error;if(!data?.ok||!data.storyboard||!Array.isArray(data.storyboard.scenes))throw new Error(data?.error||"The storyboard response was incomplete.");
     scenes=data.storyboard.scenes.map((scene,i)=>({title:"Scene "+(i+1),caption:scene.caption||scene.voiceover||"",motion:aiMotion(scene.suggestedMotion),duration:Number(scene.duration_seconds)||4,seed:i+1,prompt:scene.prompt||"",imagePrompt:scene.imagePrompt||scene.prompt||"",imageObj:null,imageUrl:null,subtitleStart:0,subtitleEnd:Number(scene.duration_seconds)||4}));
     selected=0;playing=true;pausedAt=0;playStart=performance.now();$("script-workspace").hidden=true;$("generate-images").hidden=false;$("generate-images").disabled=false;$("generate-video").hidden=true;$("generate-video").disabled=true;
@@ -122,7 +140,7 @@ async function runAiImages(){
     const referenceData=await aiReferenceData();let completed=0;
     for(let i=0;i<scenes.length;i++){
       const scene=scenes[i];$("status").textContent="Generating scene image "+(i+1)+" of "+scenes.length+"…";
-      const {data,error}=await supabase.functions.invoke("ai-storyboard",{body:{action:"generate-images",scenes:[{prompt:scene.prompt,imagePrompt:scene.imagePrompt,caption:scene.caption}],aspectRatio:$("ratio").value,mood:$("mood").value,reference:referenceData}});
+      const {data,error}=await invokeAiFunction("ai-storyboard",{body:{action:"generate-images",scenes:[{prompt:scene.prompt,imagePrompt:scene.imagePrompt,caption:scene.caption}],aspectRatio:$("ratio").value,mood:$("mood").value,reference:referenceData}});
       if(error)throw error;if(!data?.ok||!Array.isArray(data.images)||!data.images[0]?.signedUrl)throw new Error(data?.error||"No image was returned for scene "+(i+1)+".");
       const item=data.images[0];scene.imageUrl=item.signedUrl;scene.imagePath=item.path||null;
       await new Promise((resolve,reject)=>{const img=new Image();img.crossOrigin="anonymous";img.onload=()=>{scene.imageObj=img;renderTimeline();if(scenes[selected]===scene)drawScene(scene,0,selected);resolve(true);};img.onerror=()=>reject(new Error("Scene "+(i+1)+" image preview could not load."));img.src=item.signedUrl;});
