@@ -82,13 +82,18 @@ Deno.serve(async (req: Request) => {
       if (!prompt) return reply({ error: "A video prompt is required." }, 400);
       const ratio = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"].includes(String(job.aspect_ratio)) ? String(job.aspect_ratio) : "16:9";
       const metadata = job.provider_metadata && typeof job.provider_metadata === "object" ? job.provider_metadata : {};
-      const firstFrame = String((metadata as Record<string, unknown>).first_frame_url || "").trim();
-      if (job.mode === "image_to_video" && !firstFrame) return reply({ error: "This image-to-video job is missing its approved storyboard image." }, 400);
-      if (firstFrame) {
-        const frameUrl = new URL(firstFrame);
-        if (frameUrl.protocol !== "https:" || frameUrl.hostname !== "tehaawsgcujzudsfpoop.supabase.co" || !frameUrl.pathname.startsWith("/storage/v1/object/sign/video-studio-media/")) {
-          return reply({ error: "The storyboard image URL is not a trusted Video Studio storage link." }, 400);
+      const framePath = String((metadata as Record<string, unknown>).first_frame_path || "").trim();
+      let firstFrame = "";
+      if (job.mode === "image_to_video") {
+        if (!framePath || !framePath.startsWith(user.id + "/story-studio/") || framePath.includes("..")) {
+          return reply({ error: "This image-to-video job is missing a valid storyboard image owned by your account." }, 400);
         }
+        const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+        if (!serviceKey) return reply({ error: "Private image signing is not configured on the server." }, 503);
+        const admin = createClient(url, serviceKey);
+        const { data: signedFrame, error: signError } = await admin.storage.from(BUCKET).createSignedUrl(framePath, 3600);
+        if (signError || !signedFrame?.signedUrl) return reply({ error: "Could not prepare the storyboard image for video generation." }, 500);
+        firstFrame = signedFrame.signedUrl;
       }
       const upstream = await fetch(API_BASE + "/v1/videos", {
         method: "POST",
