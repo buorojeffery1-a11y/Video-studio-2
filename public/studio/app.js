@@ -140,12 +140,12 @@ async function kickstartVideoGeneration(){
   const confirmed=window.confirm("Kickstart video generation for "+scenes.length+" scenes? Video requests will be sent to Agnes Video 2.5 Flash using each approved scene image as its starting frame. Provider quotas, queue limits and charges may apply. Continue?");
   if(!confirmed)return;
   const {data:{session}}=await supabase.auth.getSession();if(!session){$("status").textContent="Please sign in again before video generation.";return;}
-  const button=$("generate-video"),results=$("video-results"),list=$("video-clip-list");button.disabled=true;results.hidden=false;list.replaceChildren();
+  const button=$("generate-video"),results=$("video-results"),list=$("video-clip-list");button.disabled=true;results.hidden=false;list.replaceChildren();$("assemble-video").hidden=true;$("final-video-link").hidden=true;
   const clipCards=[];
-  scenes.forEach((scene,i)=>{const card=document.createElement("article");card.className="video-clip";const title=document.createElement("b");title.textContent="Scene "+(i+1)+" · "+(scene.title||"Scene");const state=document.createElement("small");state.textContent="Waiting to start…";card.append(title,state);list.append(card);clipCards.push({card,state});});
+  scenes.forEach((scene,i)=>{const card=document.createElement("article");card.className="video-clip";const title=document.createElement("b");title.textContent="Scene "+(i+1)+" · "+(scene.title||"Scene");const state=document.createElement("small");state.textContent=scene.videoUrl?"Video ready · 5 seconds":"Waiting to start…";card.append(title,state);if(scene.videoUrl){const player=document.createElement("video");player.controls=true;player.playsInline=true;player.preload="metadata";player.src=scene.videoUrl;card.insertBefore(player,state);const link=document.createElement("a");link.href=scene.videoUrl;link.target="_blank";link.rel="noopener";link.textContent="Open generated clip";card.append(link);}list.append(card);clipCards.push({card,state});});
   try{
     for(let i=0;i<scenes.length;i++){
-      const scene=scenes[i],ui=clipCards[i];ui.state.textContent="Preparing secure video job…";$("status").textContent="Generating moving scene "+(i+1)+" of "+scenes.length+". Keep this page open.";
+      const scene=scenes[i],ui=clipCards[i];if(scene.videoUrl)continue;ui.state.textContent="Preparing secure video job…";$("status").textContent="Generating moving scene "+(i+1)+" of "+scenes.length+". Keep this page open.";
       const prompt=[scene.prompt||scene.imagePrompt||approvedScript,"Animate the action naturally while preserving the exact subject identity, clothing, environment and visual style from the supplied starting frame.","Camera direction: "+(scene.motion||"subtle cinematic movement"),"No text, subtitles, logos or watermarks.","Scene narration context: "+(scene.caption||"")].join(" ").slice(0,500);
       const {data:created,error:createError}=await supabase.from("generation_jobs").insert({provider:"personal",model:"agnes-video-2.5-flash",mode:"image_to_video",prompt,aspect_ratio:$("ratio").value,duration_seconds:5,status:"queued",provider_metadata:{first_frame_path:scene.imagePath,scene_number:i+1,scene_title:scene.title||"Scene "+(i+1)}}).select("id").single();
       if(createError||!created?.id)throw createError||new Error("Could not create the video job.");
@@ -167,8 +167,50 @@ async function kickstartVideoGeneration(){
     }
     $("status").textContent="All "+scenes.length+" moving scene clips are ready. You can review each clip below.";
   }catch(error){$("status").textContent=error?.message||"Video generation stopped. Completed clips remain available below.";}
-  finally{button.disabled=false;button.textContent="Generate video again ▶";}
+  finally{button.disabled=false;button.textContent="Generate video again ▶";if(scenes.length&&scenes.every(scene=>scene.videoUrl))$("assemble-video").hidden=false;}
 }
+async function assembleGeneratedFilm(){
+  const clips=scenes.filter(scene=>scene.videoUrl);if(!scenes.length||clips.length!==scenes.length){$("assembly-status").textContent="Finish generating every scene clip before assembling the film.";return;}
+  if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){$("assembly-status").textContent="This browser cannot record a canvas video. Try the latest Chrome browser.";return;}
+  const button=$("assemble-video");button.disabled=true;$("final-video-link").hidden=true;$("assembly-status").textContent="Preparing scene clips for assembly…";
+  const [width,height]=dims(),out=document.createElement("canvas");out.width=width;out.height=height;const outCtx=out.getContext("2d");const stream=out.captureStream(24);let audioContext=null,audioDestination=null,recorder=null;
+  const chunks=[];let failedAudio=false;
+  const mime=["video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"].find(type=>MediaRecorder.isTypeSupported(type));
+  if(!mime){button.disabled=false;$("assembly-status").textContent="This browser does not support WebM recording.";return;}
+  try{
+    try{audioContext=new AudioContext();await audioContext.resume();audioDestination=audioContext.createMediaStreamDestination();stream.addTrack(audioDestination.stream.getAudioTracks()[0]);}catch(_){failedAudio=true;}
+    recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:6000000,audioBitsPerSecond:128000});
+    recorder.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};
+    const stopped=new Promise((resolve,reject)=>{recorder.onstop=resolve;recorder.onerror=()=>reject(new Error("The browser stopped recording unexpectedly."));});
+    recorder.start(1000);
+    for(let i=0;i<clips.length;i++){
+      const scene=clips[i];$("assembly-status").textContent="Assembling scene "+(i+1)+" of "+clips.length+"…";
+      const video=document.createElement("video");video.crossOrigin="anonymous";video.playsInline=true;video.preload="auto";video.muted=false;video.src=scene.videoUrl;
+      await new Promise((resolve,reject)=>{video.onloadeddata=resolve;video.onerror=()=>reject(new Error("Scene "+(i+1)+" could not be loaded for assembly. Open its clip to check access, then try again."));video.load();});
+      if(audioContext&&audioDestination){try{const source=audioContext.createMediaElementSource(video);source.connect(audioDestination);}catch(_){failedAudio=true;}}
+      await video.play();
+      await new Promise((resolve,reject)=>{
+        let raf=0;const draw=()=>{
+          if(video.error){cancelAnimationFrame(raf);reject(new Error("A scene clip failed during assembly."));return;}
+          outCtx.fillStyle="#05070b";outCtx.fillRect(0,0,width,height);
+          const vw=video.videoWidth||width,vh=video.videoHeight||height,scale=Math.max(width/vw,height/vh),dw=vw*scale,dh=vh*scale;
+          outCtx.drawImage(video,(width-dw)/2,(height-dh)/2,dw,dh);
+          const fade=.28,elapsed=video.currentTime,remaining=Math.max(0,(video.duration||5)-elapsed);const alpha=Math.max(0,Math.min(1,elapsed/fade,remaining/fade));
+          if(alpha<1){outCtx.fillStyle="rgba(0,0,0,"+(1-alpha)+")";outCtx.fillRect(0,0,width,height);}
+          const caption=String(scene.caption||"").trim();if(caption){const font=Math.max(22,Math.round(width*.035));outCtx.save();outCtx.font="700 "+font+"px system-ui, sans-serif";outCtx.textAlign="center";outCtx.textBaseline="middle";const words=caption.split(/\s+/),lines=[];let line="";for(const word of words){const test=line?line+" "+word:word;if(outCtx.measureText(test).width>width*.82&&line){lines.push(line);line=word;}else line=test;}if(line)lines.push(line);const lineH=font*1.25,pad=font*.65,boxH=lines.length*lineH+pad*2,y=height*.82;outCtx.fillStyle="rgba(0,0,0,.58)";outCtx.beginPath();outCtx.roundRect(width*.07,y-boxH/2,width*.86,boxH,font*.35);outCtx.fill();outCtx.fillStyle="#fff";lines.forEach((text,j)=>outCtx.fillText(text,width/2,y+(j-(lines.length-1)/2)*lineH,width*.82));outCtx.restore();}
+          if(video.ended||video.currentTime>=video.duration-.015){cancelAnimationFrame(raf);resolve();return;}raf=requestAnimationFrame(draw);
+        };raf=requestAnimationFrame(draw);
+      });
+      video.pause();video.removeAttribute("src");video.load();
+    }
+    recorder.stop();await stopped;
+    const blob=new Blob(chunks,{type:mime});if(blob.size<10000)throw new Error("The assembled file is unexpectedly small. Please retry in Chrome.");
+    const url=URL.createObjectURL(blob),link=$("final-video-link");link.href=url;link.download="my-ai-film.webm";link.textContent="Download your finished video · "+(blob.size/1024/1024).toFixed(1)+" MB";link.hidden=false;
+    $("assembly-status").textContent="Your complete film is assembled. The generated scene audio is included when the browser supports audio capture."+(failedAudio?" Some audio tracks may not have been captured on this browser.":"");
+  }catch(error){if(recorder&&recorder.state!=="inactive"){try{recorder.stop();}catch(_){}}$("assembly-status").textContent=error?.message||"Could not assemble the final film. Try again.";}
+  finally{if(audioContext){try{await audioContext.close();}catch(_){}}button.disabled=false;}
+}
+$("assemble-video").addEventListener("click",assembleGeneratedFilm);
 $("demo").addEventListener("change",()=>{
   $("mode-label").textContent=$("demo").value==="ai"?"AI mode":"Offline demo";
   $("generate-images").hidden=true;$("generate-video").hidden=true;$("script-workspace").hidden=true;
