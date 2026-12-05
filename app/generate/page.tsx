@@ -66,12 +66,12 @@ export default function GeneratePage(){
   try{
    const sb=getSupabaseBrowserClient();
    const {data,error}=await sb.functions.invoke("ai-storyboard",{body:{action:"create",prompt:prompt.trim()+"\n\nVisual style: "+VIDEO_STYLE_PRESETS[videoStyle].prompt,sceneCount:3,durationSeconds:Number(duration),aspectRatio:ratio}});
-   if(error)throw new Error(error.message||"Could not contact Gemini.");
+   if(error)throw new Error(error.message||"Could not contact the storyboard service.");
    if(data?.error)throw new Error(data.error);
    const result=data?.storyboard;
-   if(!result?.scenes?.length)throw new Error("Gemini did not return any scenes.");
+   if(!result?.scenes?.length)throw new Error("Cloudflare did not return any scenes.");
    setStoryboard(result.scenes);setStoryboardTitle(result.title||"Your storyboard");setStoryboardStyle(result.overall_style||"");
-   setMessage("Gemini created your storyboard. Choose a scene prompt to generate its video clip.");
+   setMessage("Cloudflare created your storyboard. Choose a scene prompt to generate its video clip.");
   }catch(e){setMessage(e instanceof Error?e.message:"Storyboard creation failed.");}
   finally{setStoryboardBusy(false);}
  }
