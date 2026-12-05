@@ -19,43 +19,68 @@ function jwtRole(auth: string) {
   } catch { return ""; }
 }
 function extractText(data: any): string {
-  if (typeof data?.output_text === "string") return data.output_text;
-  const chunks: string[] = [];
-  for (const item of data?.output || []) {
-    if (item?.type === "message") {
-      for (const c of item.content || []) if (c?.type === "output_text" && typeof c.text === "string") chunks.push(c.text);
-    }
-  }
-  return chunks.join("\n").trim();
+  const content = data?.choices?.[0]?.message?.content;
+  if (typeof content === "string") return content.trim();
+  if (Array.isArray(content)) return content.map((part: any) => typeof part?.text === "string" ? part.text : "").join("\n").trim();
+  return "";
 }
 function parseJson(text: string): any {
-  const cleaned = text.trim().replace(/^\uFEFF/, "").replace(/^\`\`\`(?:json)?\s*/i, "").replace(/\s*\`\`\`$/, "");
-  return JSON.parse(cleaned);
+  const cleaned = text.trim().replace(/^\uFEFF/, "").replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    // Models sometimes prepend a sentence before the JSON object.
+    const start = cleaned.indexOf("{");
+    if (start < 0) throw new Error("The AI returned text instead of a JSON storyboard. Please try approving the script again.");
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let i = start; i < cleaned.length; i++) {
+      const ch = cleaned[i];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === "\\\\") escaped = true;
+        else if (ch === '"' ) inString = false;
+        continue;
+      }
+      if (ch === '"' ) inString = true;
+      else if (ch === "{") depth++;
+      else if (ch === "}") {
+        depth--;
+        if (depth === 0) {
+          try { return JSON.parse(cleaned.slice(start, i + 1)); }
+          catch { throw new Error("The AI storyboard JSON was malformed. Please approve the script again."); }
+        }
+      }
+    }
+    throw new Error("The AI storyboard JSON was incomplete. Please approve the script again.");
+  }
 }
-async function openAiJson(apiKey: string, system: string, prompt: string, maxTokens = 3000) {
-  const model = Deno.env.get("OPENAI_TEXT_MODEL") || "gpt-6.2-sol";
-  const response = await fetch("https://api.openai.com/v1/responses", {
+async function freeLlmJson(apiKey: string, system: string, prompt: string, maxTokens = 3000) {
+  const baseUrl = (Deno.env.get("FREELLMAPI_BASE_URL") || "https://video-studio-llm2.onrender.com/v1").replace(/\/+$/, "");
+  const model = Deno.env.get("FREELLMAPI_MODEL") || "auto";
+  const response = await fetch(baseUrl + "/chat/completions", {
     method: "POST",
     headers: { "Authorization": "Bearer " + apiKey, "Content-Type": "application/json" },
     body: JSON.stringify({
       model,
-      input: [
-        { role: "developer", content: system + "\nReturn only valid JSON. Do not use markdown fences." },
+      messages: [
+        { role: "system", content: system + "\nReturn only valid JSON. Do not use markdown fences." },
         { role: "user", content: prompt },
       ],
-      max_output_tokens: maxTokens,
+      max_tokens: maxTokens,
     }),
-    signal: AbortSignal.timeout(60000),
+    signal: AbortSignal.timeout(90000),
   });
   const data: any = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const message = data?.error?.message || "OpenAI returned HTTP " + response.status;
-    console.error("OpenAI request failed", response.status, message);
+    const message = data?.error?.message || data?.message || "FreeLLMAPI returned HTTP " + response.status;
+    console.error("FreeLLMAPI request failed", response.status, message);
     throw new Error(message);
   }
   const text = extractText(data);
-  if (!text) throw new Error("OpenAI returned an empty response.");
-  return { value: parseJson(text), model };
+  if (!text) throw new Error("FreeLLMAPI returned an empty response.");
+  return { value: parseJson(text), model: data?.model || model };
 }
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -82,7 +107,7 @@ Deno.serve(async (req: Request) => {
 
     if (action === "health") {
       const checks = {
-        openai: !!Deno.env.get("OPENAI_API_KEY"),
+        freellmapi: !!Deno.env.get("FREELLMAPI_API_KEY"),
         cloudinary: !!Deno.env.get("CLOUDINARY_CLOUD_NAME") &&
           !!Deno.env.get("CLOUDINARY_API_KEY") && !!Deno.env.get("CLOUDINARY_API_SECRET"),
         storage: !!serviceKey,
@@ -91,8 +116,8 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "script") {
-      const apiKey = Deno.env.get("OPENAI_API_KEY") || "";
-      if (!apiKey) return reply({ error: "OPENAI_API_KEY is missing from Supabase Edge Function secrets." }, 503);
+      const apiKey = Deno.env.get("FREELLMAPI_API_KEY") || "";
+      if (!apiKey) return reply({ error: "FREELLMAPI_API_KEY is missing from Supabase Edge Function secrets." }, 503);
       const idea = String(body.prompt || "").trim().slice(0, 3000);
       const previous = String(body.previousScript || "").trim().slice(0, 6000);
       const notes = String(body.revisionNotes || "").trim().slice(0, 1200);
@@ -101,8 +126,8 @@ Deno.serve(async (req: Request) => {
       const prompt = previous
         ? "Revise this script while preserving what works:\n" + previous + "\nCreator's requested changes: " + notes
         : "Create a first script draft from this idea:\n" + idea;
-      const { value: draft, model } = await openAiJson(apiKey, system, prompt, 2400);
-      if (!String(draft.script || "").trim()) return reply({ error: "OpenAI returned an empty script. Please try again." }, 502);
+      const { value: draft, model } = await freeLlmJson(apiKey, system, prompt, 2400);
+      if (!String(draft.script || "").trim()) return reply({ error: "FreeLLMAPI returned an empty script. Please try again." }, 502);
       return reply({ ok: true, model, draft: {
         title: String(draft.title || "Untitled video").slice(0, 160),
         logline: String(draft.logline || "").slice(0, 500),
@@ -113,8 +138,8 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "create") {
-      const apiKey = Deno.env.get("OPENAI_API_KEY") || "";
-      if (!apiKey) return reply({ error: "OPENAI_API_KEY is missing from Supabase Edge Function secrets." }, 503);
+      const apiKey = Deno.env.get("FREELLMAPI_API_KEY") || "";
+      if (!apiKey) return reply({ error: "FREELLMAPI_API_KEY is missing from Supabase Edge Function secrets." }, 503);
       const prompt = String(body.prompt || "").trim().slice(0, 6000);
       if (!prompt) return reply({ error: "Describe the video idea or provide the approved script first." }, 400);
       const sceneCount = clampInt(body.sceneCount, 3, 5, 4);
@@ -122,9 +147,9 @@ Deno.serve(async (req: Request) => {
       const aspectRatio = ["16:9", "9:16", "1:1"].includes(body.aspectRatio) ? body.aspectRatio : "9:16";
       const system = "You are a professional short-form film director and storyboard artist. Return only a valid JSON object with title, overall_style, continuity_notes, and scenes. Each scene must contain scene (integer), duration_seconds (integer), prompt (detailed standalone shot description), voiceover (separate narration line), imagePrompt (detailed standalone image prompt), caption (short subtitle), suggestedMotion (one of Slow Zoom In, Slow Zoom Out, Pan Left, Pan Right). Maintain exact character identity, face, hair, clothing, props, environment and lighting continuity across scenes. Prompts must describe subject, action, framing, camera angle, lighting, atmosphere and realistic detail. Do not request lettering, logos, watermarks or captions inside the image.";
       const userPrompt = "Create exactly " + sceneCount + " connected scenes for a " + aspectRatio + " video. Each scene is " + durationSeconds + " seconds. Build a coherent mini-story with a strong opening, development and ending. Approved script or story: " + prompt;
-      const { value: storyboard, model } = await openAiJson(apiKey, system, userPrompt, 4000);
+      const { value: storyboard, model } = await freeLlmJson(apiKey, system, userPrompt, 4000);
       if (!Array.isArray(storyboard.scenes) || storyboard.scenes.length !== sceneCount) {
-        return reply({ error: "OpenAI did not return the requested number of scenes. Please try again." }, 502);
+        return reply({ error: "FreeLLMAPI did not return the requested number of scenes. Please try again." }, 502);
       }
       storyboard.scenes = storyboard.scenes.map((scene: any, index: number) => ({
         scene: index + 1,
