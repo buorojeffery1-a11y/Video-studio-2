@@ -103,12 +103,17 @@ async function aiReferenceData(){
   const dataUrl = await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(reference);});
   return {mimeType:reference.type,data:String(dataUrl).split(",")[1]};
 }
+async function requireSignedIn(){
+  const {data,error}=await supabase.auth.getSession();
+  if(error)throw new Error(error.message||"Could not verify your sign-in. Check your connection and try again.");
+  if(!data?.session)throw new Error("Sign in to Video Studio first, then reopen the Creator.");
+  return data.session;
+}
 async function requestAiScript(revise=false){
-  const {data:{session}}=await supabase.auth.getSession();
-  if(!session){$("status").textContent="Sign in to Video Studio first, then reopen the Creator.";return;}
   const button=revise?$("improve-script"):$ ("create");
   button.disabled=true;$("status").textContent=revise?"The AI is revising your script…":"The AI is writing your first script draft…";
   try{
+    await requireSignedIn();
     const {data,error}=await invokeAiFunction("ai-storyboard",{body:{action:"script",prompt:$("story").value,previousScript:revise?$("script-editor").value:"",revisionNotes:revise?$("script-notes").value:""}});
     if(error)throw error;if(!data?.ok||!data.draft?.script)throw new Error(data?.error||"The AI script response was incomplete.");
     $("script-title").textContent=data.draft.title||"Your script draft";$("script-logline").textContent=data.draft.logline||"";$("script-editor").value=data.draft.script;
@@ -118,10 +123,10 @@ async function requestAiScript(revise=false){
   finally{button.disabled=false;}
 }
 async function buildAiStoryboard(){
-  const {data:{session}}=await supabase.auth.getSession();if(!session){$("status").textContent="Sign in to Video Studio first, then reopen the Creator.";return;}
   approvedScript=$("script-editor").value.trim();if(!approvedScript){$("status").textContent="Add your script before approving it.";return;}
   $("approve-script").disabled=true;$("status").textContent="Turning your approved script into a scene-by-scene storyboard…";
   try{
+    await requireSignedIn();
     const prompt=approvedScript+"\n\nCharacters and visual direction: "+$("script-meta").textContent+"\nVisual mood: "+$("mood").selectedOptions[0].textContent;
     const {data,error}=await invokeAiFunction("ai-storyboard",{body:{action:"create",prompt,sceneCount:Number($("count").value),durationSeconds:4,aspectRatio:$("ratio").value}});
     if(error)throw error;if(!data?.ok||!data.storyboard||!Array.isArray(data.storyboard.scenes))throw new Error(data?.error||"The storyboard response was incomplete.");
@@ -134,9 +139,9 @@ async function buildAiStoryboard(){
 async function runAiImages(){
   if(!scenes.length)return;
   if(!window.confirm("Generate "+scenes.length+" scene images? Cloudinary will generate each image. This uses your image-generation credits."))return;
-  const {data:{session}}=await supabase.auth.getSession();if(!session){$("status").textContent="Please sign in again before generating images.";return;}
   $("generate-images").disabled=true;$("generate-video").hidden=true;$("generate-video").disabled=true;
   try{
+    await requireSignedIn();
     const referenceData=await aiReferenceData();let completed=0;
     for(let i=0;i<scenes.length;i++){
       const scene=scenes[i];$("status").textContent="Creating scene image "+(i+1)+" of "+scenes.length+"…";
@@ -224,7 +229,9 @@ async function assembleGeneratedFilm(){
 }
 $("assemble-video").addEventListener("click",assembleGeneratedFilm);
 $("demo").addEventListener("change",()=>{
-  $("mode-label").textContent=$("demo").value==="ai"?"AI mode":"Offline demo";
+  const aiMode=$("demo").value==="ai";
+  $("mode-label").textContent=aiMode?"AI mode":"Offline demo";
+  $("create").innerHTML=aiMode?"Ask AI to write my script <span>✦</span>":"Create demo scenes <span>✦</span>";
   $("generate-images").hidden=true;$("generate-video").hidden=true;$("script-workspace").hidden=true;
 });
 document.addEventListener("click",e=>{
