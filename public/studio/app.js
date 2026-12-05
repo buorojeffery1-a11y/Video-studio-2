@@ -124,7 +124,7 @@ async function requestAiScript(revise=false){
 }
 async function buildAiStoryboard(){
   approvedScript=$("script-editor").value.trim();if(!approvedScript){$("status").textContent="Add your script before approving it.";return;}
-  $("approve-script").disabled=true;$("status").textContent="Turning your approved script into a scene-by-scene storyboard…";
+  $("approve-script").disabled=true;$("status").textContent="Cloudflare is turning your approved script into a scene-by-scene storyboard…";
   try{
     await requireSignedIn();
     const prompt=approvedScript+"\n\nCharacters and visual direction: "+$("script-meta").textContent+"\nVisual mood: "+$("mood").selectedOptions[0].textContent;
@@ -132,13 +132,13 @@ async function buildAiStoryboard(){
     if(error)throw error;if(!data?.ok||!data.storyboard||!Array.isArray(data.storyboard.scenes))throw new Error(data?.error||"The storyboard response was incomplete.");
     scenes=data.storyboard.scenes.map((scene,i)=>({title:"Scene "+(i+1),caption:scene.caption||scene.voiceover||"",motion:aiMotion(scene.suggestedMotion),duration:Number(scene.duration_seconds)||4,seed:i+1,prompt:scene.prompt||"",imagePrompt:scene.imagePrompt||scene.prompt||"",imageObj:null,imageUrl:null,subtitleStart:0,subtitleEnd:Number(scene.duration_seconds)||4}));
     selected=0;playing=true;pausedAt=0;playStart=performance.now();$("script-workspace").hidden=true;$("generate-images").hidden=false;$("generate-images").disabled=false;$("generate-video").hidden=true;$("generate-video").disabled=true;
-    $("status").textContent="Storyboard ready. Review the scene order and prompts, then generate the scene images.";renderTimeline();updateEditor();resize();
+    $("status").textContent=(data.provider==="cloudflare"?"Cloudflare storyboard ready. ":"Storyboard ready. ")+"Review the scene order and prompts, then generate the scene images.";renderTimeline();updateEditor();resize();
   }catch(e){$("status").textContent=e.message||"AI storyboard failed.";}
   finally{$("approve-script").disabled=false;}
 }
 async function runAiImages(){
   if(!scenes.length)return;
-  if(!window.confirm("Generate "+scenes.length+" scene images? Cloudinary will generate each image. This uses your image-generation credits."))return;
+  if(!window.confirm("Generate "+scenes.length+" scene images? Cloudinary will be tried first, with Cloudflare as backup if needed. This uses image-generation credits."))return;
   $("generate-images").disabled=true;$("generate-video").hidden=true;$("generate-video").disabled=true;
   try{
     await requireSignedIn();
