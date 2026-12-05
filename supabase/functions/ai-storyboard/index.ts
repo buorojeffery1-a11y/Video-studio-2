@@ -33,7 +33,7 @@ function parseJson(text: string): any {
   return JSON.parse(cleaned);
 }
 async function openAiJson(apiKey: string, system: string, prompt: string, maxTokens = 3000) {
-  const model = Deno.env.get("OPENAI_TEXT_MODEL") || "gpt-5.4-mini";
+  const model = Deno.env.get("OPENAI_TEXT_MODEL") || "gpt-6.2-sol";
   const response = await fetch("https://api.openai.com/v1/responses", {
     method: "POST",
     headers: { "Authorization": "Bearer " + apiKey, "Content-Type": "application/json" },
