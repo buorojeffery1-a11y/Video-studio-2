@@ -126,7 +126,22 @@ Deno.serve(async (req: Request) => {
       const prompt = previous
         ? "Revise this script while preserving what works:\n" + previous + "\nCreator's requested changes: " + notes
         : "Create a first script draft from this idea:\n" + idea;
-      const { value: draft, model } = await freeLlmJson(apiKey, system, prompt, 2400);
+      let draft: any;
+      let model = Deno.env.get("FREELLMAPI_MODEL") || "auto";
+      try {
+        const first = await freeLlmJson(apiKey, system, prompt, 3000);
+        draft = first.value;
+        model = first.model;
+      } catch (firstError) {
+        console.warn("Script response was not valid JSON; retrying once with compact output.", String(firstError).slice(0, 240));
+        const retrySystem = "You are a short-form video script writer. Output exactly one valid JSON object and nothing else. Required keys: title (string), logline (string), script (string with numbered scenes and narration/dialogue), characters (string), visual_direction (string). No markdown, no introduction, no explanation. Keep the script concise and escape quotation marks correctly.";
+        const retryPrompt = previous
+          ? "Revise this script while preserving its core idea. Creator changes: " + notes + "\\nScript: " + previous + "\\nReturn the required JSON object."
+          : "Write a concise short-form video script from this idea: " + idea + ". Include a strong hook, clear visual actions, narration/dialogue and a satisfying ending. Return the required JSON object.";
+        const retry = await freeLlmJson(apiKey, retrySystem, retryPrompt, 5000);
+        draft = retry.value;
+        model = retry.model;
+      }
       if (!String(draft.script || "").trim()) return reply({ error: "FreeLLMAPI returned an empty script. Please try again." }, 502);
       return reply({ ok: true, model, draft: {
         title: String(draft.title || "Untitled video").slice(0, 160),
