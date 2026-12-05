@@ -147,7 +147,21 @@ Deno.serve(async (req: Request) => {
       const aspectRatio = ["16:9", "9:16", "1:1"].includes(body.aspectRatio) ? body.aspectRatio : "9:16";
       const system = "You are a professional short-form film director and storyboard artist. Return only a valid JSON object with title, overall_style, continuity_notes, and scenes. Each scene must contain scene (integer), duration_seconds (integer), prompt (detailed standalone shot description), voiceover (separate narration line), imagePrompt (detailed standalone image prompt), caption (short subtitle), suggestedMotion (one of Slow Zoom In, Slow Zoom Out, Pan Left, Pan Right). Maintain exact character identity, face, hair, clothing, props, environment and lighting continuity across scenes. Prompts must describe subject, action, framing, camera angle, lighting, atmosphere and realistic detail. Do not request lettering, logos, watermarks or captions inside the image.";
       const userPrompt = "Create exactly " + sceneCount + " connected scenes for a " + aspectRatio + " video. Each scene is " + durationSeconds + " seconds. Build a coherent mini-story with a strong opening, development and ending. Approved script or story: " + prompt;
-      const { value: storyboard, model } = await freeLlmJson(apiKey, system, userPrompt, 4000);
+      let storyboard: any;
+      let model = Deno.env.get("FREELLMAPI_MODEL") || "auto";
+      try {
+        const first = await freeLlmJson(apiKey, system, userPrompt, 4000);
+        storyboard = first.value;
+        model = first.model;
+      } catch (firstError) {
+        // Retry once with a shorter, stricter request if the model returns prose or broken JSON.
+        console.warn("Storyboard response was not valid JSON; retrying once with compact output.", String(firstError).slice(0, 240));
+        const retrySystem = "You are a storyboard JSON generator. Output exactly one valid JSON object and nothing else. No markdown, no introduction, no explanation. Required keys: title (string), overall_style (string), continuity_notes (string), scenes (array). Each scene requires scene (integer), duration_seconds (integer), prompt (string), voiceover (string), imagePrompt (string), caption (string), suggestedMotion (string). Keep every text field concise. Escape all quotation marks correctly.";
+        const retryPrompt = "Return exactly " + sceneCount + " scenes, each " + durationSeconds + " seconds, aspect ratio " + aspectRatio + ". Use this approved story: " + prompt + ". Keep imagePrompt and prompt under 45 words each. Keep voiceover and caption under 15 words each. Use suggestedMotion only from: Slow Zoom In, Slow Zoom Out, Pan Left, Pan Right. Preserve the same characters, clothing, props and location across scenes. Return JSON only.";
+        const retry = await freeLlmJson(apiKey, retrySystem, retryPrompt, 6000);
+        storyboard = retry.value;
+        model = retry.model;
+      }
       if (!Array.isArray(storyboard.scenes) || storyboard.scenes.length !== sceneCount) {
         return reply({ error: "FreeLLMAPI did not return the requested number of scenes. Please try again." }, 502);
       }
