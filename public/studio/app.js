@@ -130,7 +130,7 @@ async function buildAiStoryboard(){
     const prompt=approvedScript+"\n\nCharacters and visual direction: "+$("script-meta").textContent+"\nVisual mood: "+$("mood").selectedOptions[0].textContent;
     const {data,error}=await invokeAiFunction("ai-storyboard",{body:{action:"create",prompt,sceneCount:Number($("count").value),durationSeconds:4,aspectRatio:$("ratio").value}});
     if(error)throw error;if(!data?.ok||!data.storyboard||!Array.isArray(data.storyboard.scenes))throw new Error(data?.error||"The storyboard response was incomplete.");
-    scenes=data.storyboard.scenes.map((scene,i)=>({title:"Scene "+(i+1),caption:scene.caption||scene.voiceover||"",motion:aiMotion(scene.suggestedMotion),duration:Number(scene.duration_seconds)||4,seed:i+1,prompt:scene.prompt||"",imagePrompt:scene.imagePrompt||scene.prompt||"",imageObj:null,imageUrl:null,subtitleStart:0,subtitleEnd:Number(scene.duration_seconds)||4}));
+    scenes=data.storyboard.scenes.map((scene,i)=>({title:"Scene "+(i+1),caption:scene.caption||scene.voiceover||"",motion:aiMotion(scene.suggestedMotion),duration:Number(scene.duration_seconds)||4,seed:i+1,prompt:scene.prompt||"",imagePrompt:scene.imagePrompt||scene.prompt||"",motionPrompt:scene.motionPrompt||scene.prompt||"",imageObj:null,imageUrl:null,subtitleStart:0,subtitleEnd:Number(scene.duration_seconds)||4}));
     selected=0;playing=true;pausedAt=0;playStart=performance.now();$("script-workspace").hidden=true;$("generate-images").hidden=false;$("generate-images").disabled=false;$("generate-video").hidden=true;$("generate-video").disabled=true;
     $("status").textContent=(data.provider==="cloudflare"?"Cloudflare storyboard ready. ":"Storyboard ready. ")+"Review the scene order and prompts, then generate the scene images.";renderTimeline();updateEditor();resize();
   }catch(e){$("status").textContent=e.message||"AI storyboard failed.";}
@@ -160,24 +160,52 @@ async function runAiImages(){
 }
 async function kickstartVideoGeneration(){
   if(!scenes.length||!scenes.every(scene=>scene.imageObj&&scene.imageUrl&&scene.imagePath)){
-    $("status").textContent="Generate and review every scene image before rendering your video.";
+    $("status").textContent="Generate and review every scene image before animation.";
     return;
   }
-  const confirmed=window.confirm("Render your finished video using your own built-in motion engine? This uses your browser's canvas renderer, camera movement, 2.5D depth, subject masks, captions and audio. No external video-generation API will be called.");
+  const confirmed=window.confirm("Animate every storyboard image into a real moving video clip using LTX-2.5 image-to-video on Hugging Face's shared GPU queue? This may take several minutes per scene. No paid LTX API is used by this route.");
   if(!confirmed)return;
-  const button=$("generate-video");
-  button.disabled=true;
-  button.textContent="Rendering with your motion engine…";
-  $("status").textContent="Your software is animating the approved scene images and preparing the finished film…";
+  const button=$("generate-video");button.disabled=true;button.textContent="Animating your scenes…";
   try{
-    await exportVideo();
-    button.textContent="Render video again ▶";
+    await requireSignedIn();
+    const {data:{user},error:userError}=await supabase.auth.getUser();
+    if(userError||!user)throw new Error("Sign in again before generating animated clips.");
+    for(let i=0;i<scenes.length;i++){
+      const scene=scenes[i];
+      if(!scene.imagePath)throw new Error("Scene "+(i+1)+" is missing its saved image.");
+      const actionPrompt=[
+        "Animate the supplied storyboard image as the exact first frame of a cinematic video.",
+        "Visible physical action: "+String(scene.motionPrompt||scene.prompt||scene.imagePrompt||"Bring the scene to life with natural movement."),
+        "Keep the main character's face, identity, clothing, body proportions and scene layout consistent with the reference image.",
+        "Make the person and important objects move naturally; include believable body movement, facial movement, cloth/hair movement and environmental motion where appropriate.",
+        "Use continuous temporal motion, not a slideshow, still frame, photo montage, or only particles and camera zoom."
+      ].join(" ").slice(0,5000);
+      const seconds=Math.min(5,Math.max(1,Math.round(Number(scene.duration)||4)));
+      const {data:job,error:jobError}=await supabase.from("generation_jobs").insert({
+        user_id:user.id,provider:"ltx",model:"Lightricks LTX-2.5",mode:"image_to_video",
+        prompt:actionPrompt,aspect_ratio:$("ratio").value,duration_seconds:seconds,status:"queued",
+        provider_metadata:{first_frame_path:scene.imagePath,source:"story-studio",scene_number:i+1}
+      }).select("id").single();
+      if(jobError||!job?.id)throw new Error(jobError?.message||"Could not create the animation job for scene "+(i+1)+".");
+      $("status").textContent="Sending scene "+(i+1)+" of "+scenes.length+" to LTX-2.5 image-to-video…";
+      await invokeAiFunction("ltx-generate",{body:{action:"start",jobId:job.id}});
+      let completed=false;
+      for(let attempt=0;attempt<20;attempt++){
+        const {data:state}=await invokeAiFunction("ltx-generate",{body:{action:"status",jobId:job.id}});
+        if(state?.status==="completed"&&state.videoUrl){scene.videoUrl=state.videoUrl;completed=true;break;}
+        if(state?.status==="failed")throw new Error(state.error||"LTX-2.5 could not animate scene "+(i+1)+".");
+        $("status").textContent="LTX-2.5 is animating scene "+(i+1)+" of "+scenes.length+". Checking progress… ("+(attempt+1)+"/20)";
+      }
+      if(!completed)throw new Error("Scene "+(i+1)+" is still processing. Your job is saved; try the animation button again later to check it.");
+      renderTimeline();
+      $("status").textContent="Scene "+(i+1)+" of "+scenes.length+" is now a real moving video clip.";
+    }
+    button.textContent="Assemble animated film ▶";
+    await assembleGeneratedFilm();
   }catch(error){
-    $("status").textContent=error?.message||"The built-in video renderer could not finish. Your scene images remain available.";
-    button.textContent="Try rendering again ▶";
-  }finally{
-    button.disabled=false;
-  }
+    $("status").textContent=error?.message||"The image-to-video animation could not finish. Your original storyboard images are still saved.";
+    button.textContent="Retry scene animation ▶";
+  }finally{button.disabled=false;}
 }
 async function assembleGeneratedFilm(){
   const clips=scenes.filter(scene=>scene.videoUrl);if(!scenes.length||clips.length!==scenes.length){$("assembly-status").textContent="Finish generating every scene clip before assembling the film.";return;}
