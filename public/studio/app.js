@@ -181,19 +181,27 @@ async function kickstartVideoGeneration(){
         "Use continuous temporal motion, not a slideshow, still frame, photo montage, or only particles and camera zoom."
       ].join(" ").slice(0,5000);
       const seconds=Math.min(5,Math.max(1,Math.round(Number(scene.duration)||4)));
-      const {data:job,error:jobError}=await supabase.from("generation_jobs").insert({
-        user_id:user.id,provider:"ltx",model:"Lightricks LTX-2.5",mode:"image_to_video",
-        prompt:actionPrompt,aspect_ratio:$("ratio").value,duration_seconds:seconds,status:"queued",
-        provider_metadata:{first_frame_path:scene.imagePath,source:"story-studio",scene_number:i+1}
-      }).select("id").single();
-      if(jobError||!job?.id)throw new Error(jobError?.message||"Could not create the animation job for scene "+(i+1)+".");
-      $("status").textContent="Sending scene "+(i+1)+" of "+scenes.length+" to LTX-2.5 image-to-video…";
-      await invokeAiFunction("ltx-generate",{body:{action:"start",jobId:job.id}});
+      let jobId=scene.videoJobId;
+      if(!scene.videoUrl&&!jobId){
+        const {data:job,error:jobError}=await supabase.from("generation_jobs").insert({
+          user_id:user.id,provider:"ltx",model:"Lightricks LTX-2.5",mode:"image_to_video",
+          prompt:actionPrompt,aspect_ratio:$("ratio").value,duration_seconds:seconds,status:"queued",
+          provider_metadata:{first_frame_path:scene.imagePath,source:"story-studio",scene_number:i+1}
+        }).select("id").single();
+        if(jobError||!job?.id)throw new Error(jobError?.message||"Could not create the animation job for scene "+(i+1)+".");
+        jobId=job.id;scene.videoJobId=jobId;
+      }
+      if(scene.videoUrl)continue;
+      if(!scene.videoStarted){
+        $("status").textContent="Sending scene "+(i+1)+" of "+scenes.length+" to LTX-2.5 image-to-video…";
+        try{await invokeAiFunction("ltx-generate",{body:{action:"start",jobId}});scene.videoStarted=true;}
+        catch(startError){scene.videoJobId=null;scene.videoStarted=false;throw startError;}
+      }
       let completed=false;
       for(let attempt=0;attempt<20;attempt++){
-        const {data:state}=await invokeAiFunction("ltx-generate",{body:{action:"status",jobId:job.id}});
+        const {data:state}=await invokeAiFunction("ltx-generate",{body:{action:"status",jobId}});
         if(state?.status==="completed"&&state.videoUrl){scene.videoUrl=state.videoUrl;completed=true;break;}
-        if(state?.status==="failed")throw new Error(state.error||"LTX-2.5 could not animate scene "+(i+1)+".");
+        if(state?.status==="failed"){scene.videoJobId=null;scene.videoStarted=false;throw new Error(state.error||"LTX-2.5 could not animate scene "+(i+1)+".");}
         $("status").textContent="LTX-2.5 is animating scene "+(i+1)+" of "+scenes.length+". Checking progress… ("+(attempt+1)+"/20)";
       }
       if(!completed)throw new Error("Scene "+(i+1)+" is still processing. Your job is saved; try the animation button again later to check it.");
