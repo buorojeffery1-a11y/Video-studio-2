@@ -56,7 +56,7 @@ class MainActivity : Activity() {
         }
 
         val glEs = packageManager.systemAvailableFeatures
-            .firstOrNull { it.name == PackageManager.FEATURE_OPENGLES }
+            .firstOrNull { it.name == "android.hardware.opengles" }
             ?.version
             ?.let { version ->
                 val major = version shr 16
