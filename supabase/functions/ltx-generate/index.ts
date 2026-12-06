@@ -60,7 +60,7 @@ Deno.serve(async (req: Request) => {
     const jobId = String(body.jobId || "");
     if (!jobId) return reply({ error: "A generation job ID is required." }, 400);
     const { data: job, error: readError } = await sb.from("generation_jobs")
-      .select("id,user_id,provider,model,prompt,aspect_ratio,duration_seconds,status,provider_task_id,output_path")
+      .select("id,user_id,provider,model,mode,prompt,aspect_ratio,duration_seconds,status,provider_task_id,output_path,provider_metadata")
       .eq("id", jobId).eq("user_id", user.id).single();
     if (readError || !job) return reply({ error: "Generation job not found." }, 404);
 
@@ -68,11 +68,36 @@ Deno.serve(async (req: Request) => {
       if (job.status !== "queued" && job.status !== "draft") return reply({ error: "This job has already been submitted." }, 409);
       const { height, width } = dimensions(job.aspect_ratio || "16:9");
       const duration = Math.min(5, Math.max(1, Number(job.duration_seconds || 5)));
+      let imageInput: any = null;
+      if (job.mode === "image_to_video") {
+        const metadata = job.provider_metadata && typeof job.provider_metadata === "object" ? job.provider_metadata : {};
+        const framePath = String((metadata as Record<string, unknown>).first_frame_path || "").trim();
+        if (!framePath || !framePath.startsWith(user.id + "/story-studio/") || framePath.includes("..")) return reply({ error: "This image-to-video job is missing a valid storyboard image owned by your account." }, 400);
+        const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+        if (!serviceKey) return reply({ error: "Private storyboard image access is not configured on the server." }, 503);
+        const admin = createClient(url, serviceKey);
+        const { data: signedFrame, error: signError } = await admin.storage.from(BUCKET).createSignedUrl(framePath, 3600);
+        if (signError || !signedFrame?.signedUrl) return reply({ error: "Could not prepare the storyboard image for LTX animation." }, 500);
+        const frameResponse = await fetch(signedFrame.signedUrl, { signal: AbortSignal.timeout(30000) });
+        if (!frameResponse.ok) throw new Error("Could not download the storyboard image for LTX animation.");
+        const frameBytes = await frameResponse.arrayBuffer();
+        if (!frameBytes.byteLength || frameBytes.byteLength > 20 * 1024 * 1024) throw new Error("Storyboard image is empty or exceeds the 20 MB animation limit.");
+        const form = new FormData();
+        const frameType = frameResponse.headers.get("content-type") || "image/png";
+        form.append("files", new Blob([frameBytes], { type: frameType }), "storyboard-scene.png");
+        const upload = await fetch(`${SPACE}/gradio_api/upload`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form, signal: AbortSignal.timeout(30000) });
+        const uploaded: any = await upload.json().catch(() => null);
+        if (!upload.ok || !uploaded) throw new Error("LTX could not receive the storyboard image (HTTP " + upload.status + ").");
+        const first = Array.isArray(uploaded) ? uploaded[0] : uploaded?.files?.[0] || uploaded?.file || uploaded;
+        const uploadedPath = typeof first === "string" ? first : String(first?.path || first?.name || "");
+        if (!uploadedPath) throw new Error("LTX received the image but did not return its upload path.");
+        imageInput = { path: uploadedPath, orig_name: "storyboard-scene.png", size: frameBytes.byteLength, meta: { _type: "gradio.FileData" } };
+      }
       const upstream = await fetch(`${SPACE}/gradio_api/call/run`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ data: [job.prompt, null, height, width, duration, 42, "conv", false, true, false] }),
-        signal: AbortSignal.timeout(25000),
+        body: JSON.stringify({ data: [job.prompt, imageInput, height, width, duration, 42, "conv", false, true, false] }),
+        signal: AbortSignal.timeout(30000),
       });
       const raw = await upstream.text();
       let result: any = {};
