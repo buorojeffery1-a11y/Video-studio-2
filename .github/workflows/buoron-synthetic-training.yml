@@ -1,4 +1,4 @@
-name: BUORON Synthetic Dataset Smoke Training
+name: BUORON Synthetic Dataset Preparation
 
 on:
   workflow_dispatch:
@@ -7,9 +7,9 @@ permissions:
   contents: read
 
 jobs:
-  generate-and-smoke-train:
+  prepare-dataset:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -18,19 +18,15 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: pip
 
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install pillow numpy
-          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Install dataset-generation dependency
+        run: python -m pip install --upgrade Pillow
 
       - name: Generate synthetic motion dataset
         run: |
           python buoron/scripts/generate_synthetic_motion_dataset.py --output-dir ./buoron_synthetic_data
 
-      - name: Verify dataset layout and split isolation
+      - name: Verify dataset layout, labels, and split isolation
         run: |
           python - <<'PY'
           import json
@@ -39,26 +35,23 @@ jobs:
           summary = json.loads((root / "summary.json").read_text())
           assert summary["total_clips"] == 64
           assert summary["total_frames"] == 768
-          for split, expected in (("train", 48), ("validation", 8), ("test", 8)):
+          expected = {"train": 48, "validation": 8, "test": 8}
+          for split, count in expected.items():
               clips = sorted((root / split).glob("clip_*"))
-              assert len(clips) == expected, (split, len(clips))
+              assert len(clips) == count, (split, len(clips))
               assert all(len(list(c.glob("frame_*.jpg"))) == 12 for c in clips)
           records = [json.loads(line) for line in (root / "manifest.jsonl").read_text().splitlines()]
           assert len(records) == 64
           assert len({r["clip_id"] for r in records}) == 64
-          assert all(r["synthetic"] for r in records)
+          assert {r["split"] for r in records} == set(expected)
+          assert all(r["synthetic"] and len(r["frames"]) == 12 for r in records)
+          assert all(frame["objects"][0]["motion"] for r in records for frame in r["frames"])
           print("BUORON_SYNTHETIC_DATASET_VALIDATION_PASS")
           PY
 
-      - name: Run short baseline training smoke test
-        run: |
-          python buoron/scripts/train.py --data-dir ./buoron_synthetic_data/train --output ./buoron_tiny_motion_synthetic.pt --size 64 --steps 10 --batch-size 4
-
-      - name: Upload synthetic dataset and smoke checkpoint
+      - name: Upload prepared dataset
         uses: actions/upload-artifact@v4
         with:
           name: buoron-synthetic-motion-starter
-          path: |
-            buoron_synthetic_data/
-            buoron_tiny_motion_synthetic.pt
+          path: buoron_synthetic_data/
           retention-days: 7
