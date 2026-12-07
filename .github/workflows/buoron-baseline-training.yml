@@ -60,6 +60,16 @@ jobs:
             --output ./buoron_test_metrics.json \
             --size 64 --device cpu
 
+      - name: Generate a low-resolution image-to-animation preview
+        run: |
+          INPUT_IMAGE="$(find ./buoron_synthetic_data/train -type f \( -name '*.png' -o -name '*.jpg' \) | sort | head -n 1)"
+          test -n "$INPUT_IMAGE"
+          python buoron/scripts/generate_preview.py \
+            --image "$INPUT_IMAGE" \
+            --checkpoint ./buoron_tiny_motion_synthetic.pt \
+            --output ./buoron_motion_preview.gif \
+            --frames 16 --fps 8 --size 64
+
       - name: Upload checkpoint and evaluation reports
         uses: actions/upload-artifact@v4
         with:
@@ -68,5 +78,6 @@ jobs:
             buoron_tiny_motion_synthetic.pt
             buoron_validation_metrics.json
             buoron_test_metrics.json
+            buoron_motion_preview.gif
           if-no-files-found: error
           retention-days: 7
