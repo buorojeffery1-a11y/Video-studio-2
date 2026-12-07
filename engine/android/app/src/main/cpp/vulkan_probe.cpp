@@ -52,8 +52,6 @@ static bool runVectorCompute(VkPhysicalDevice physical, VkDevice device, VkQueue
     if (r != VK_SUCCESS) { out << "Compute memory allocation: FAIL (" << resultName(r) << ")\n"; cleanup(); return false; }
     r = vkBindBufferMemory(device, buffer, memory, 0);
     if (r != VK_SUCCESS) { out << "Compute buffer bind: FAIL (" << resultName(r) << ")\n"; cleanup(); return false; }
-    void* mapped = nullptr; const double elapsedMs = std::chrono::duration<double, std::milli>(gpuEnd - gpuStart).count();
-    out << "GPU dispatch + completion (CPU-measured): " << elapsedMs << " ms\\n";
     r = vkMapMemory(device, memory, 0, bytes, 0, &mapped);
     if (r != VK_SUCCESS) { out << "Compute buffer map: FAIL (" << resultName(r) << ")\n"; cleanup(); return false; }
     auto* values = static_cast<uint32_t*>(mapped);
@@ -115,6 +113,8 @@ static bool runVectorCompute(VkPhysicalDevice physical, VkDevice device, VkQueue
     r = vkQueueSubmit(queue, 1, &submit, fence);
     if (r == VK_SUCCESS) r = vkWaitForFences(device, 1, &fence, VK_TRUE, 5000000000ULL);
     const auto gpuEnd = std::chrono::steady_clock::now();
+    const double elapsedMs = std::chrono::duration<double, std::milli>(gpuEnd - gpuStart).count();
+    out << "GPU dispatch + completion (CPU-measured): " << elapsedMs << " ms\n";
     if (r != VK_SUCCESS) { out << "GPU compute execution: FAIL/TIMEOUT (" << resultName(r) << ")\n"; cleanup(); return false; }
     r = vkMapMemory(device, memory, 0, bytes, 0, &mapped);
     if (r != VK_SUCCESS) { out << "GPU result readback: FAIL (" << resultName(r) << ")\n"; cleanup(); return false; }
