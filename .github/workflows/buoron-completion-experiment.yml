@@ -1,0 +1,69 @@
+name: BUORIN Completion-Head Experiment
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  train-completion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install CPU dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy pillow
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Test completion model
+        run: python -m unittest discover -s buoron/tests -p 'test_completion_model.py' -v
+      - name: Generate synthetic multi-object occlusion dataset
+        run: |
+          python buoron/scripts/generate_multi_object_occlusion_dataset.py \
+            --output-dir ./buoron_completion_data \
+            --size 64 --frames 12 \
+            --train-clips 48 --validation-clips 8 --test-clips 8 \
+            --seed 20261210
+      - name: Train completion-head model
+        run: |
+          python buoron/scripts/train_completion.py \
+            --data-dir ./buoron_completion_data/train \
+            --output ./buoron_tinymotion_completion.pt \
+            --size 64 --steps 1500 --batch-size 4 --device cpu
+      - name: Evaluate held-out validation split
+        run: |
+          python buoron/scripts/evaluate_completion.py \
+            --data-dir ./buoron_completion_data/validation \
+            --checkpoint ./buoron_tinymotion_completion.pt \
+            --output ./buoron_completion_validation.json \
+            --size 64 --device cpu
+      - name: Evaluate held-out test split
+        run: |
+          python buoron/scripts/evaluate_completion.py \
+            --data-dir ./buoron_completion_data/test \
+            --checkpoint ./buoron_tinymotion_completion.pt \
+            --output ./buoron_completion_test.json \
+            --size 64 --device cpu
+      - name: Upload completion experiment artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: buoron-completion-head-v0-1
+          path: |
+            buoron_tinymotion_completion.pt
+            buoron_completion_validation.json
+            buoron_completion_test.json
+            buoron_completion_data/summary.json
+          if-no-files-found: error
+          retention-days: 7
