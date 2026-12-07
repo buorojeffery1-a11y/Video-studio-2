@@ -1,0 +1,35 @@
+name: BUORON ONNX Export and Parity
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'buoron/**'
+      - '.github/workflows/buoron-onnx-export.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  export-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install model export and runtime dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch onnx onnxruntime numpy
+      - name: Export BUORON and verify ONNX numerical parity
+        run: python buoron/scripts/onnx_smoke.py
+      - name: Upload ONNX model artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: buoron-tiny-motion-onnx
+          path: buoron/artifacts/buoron_tiny_motion.onnx
+          if-no-files-found: error
+          retention-days: 7
