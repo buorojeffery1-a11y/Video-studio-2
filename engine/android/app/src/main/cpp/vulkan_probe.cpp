@@ -24,6 +24,7 @@ static bool runVectorCompute(VkPhysicalDevice physical, VkDevice device, VkQueue
     VkCommandPool commandPool = VK_NULL_HANDLE;
     VkFence fence = VK_NULL_HANDLE;
     bool passed = false;
+    void* mapped = nullptr;
     auto cleanup = [&]() {
         if (fence) vkDestroyFence(device, fence, nullptr);
         if (commandPool) vkDestroyCommandPool(device, commandPool, nullptr);
@@ -122,7 +123,7 @@ static bool runVectorCompute(VkPhysicalDevice physical, VkDevice device, VkQueue
     passed = true;
     for (uint32_t i = 0; i < N; ++i) if (values[i] != i * 3u + 7u) { passed = false; break; }
     vkUnmapMemory(device, memory);
-    out << "GPU shader dispatch: " << (passed ? "PASS" : "FAIL") << " (64 work items)\n";
+    out << "GPU shader dispatch: " << (passed ? "PASS" : "FAIL") << " (4096 work items)\n";
     out << "GPU-to-CPU result verification: " << (passed ? "PASS" : "FAIL") << "\n";
     cleanup();
     return passed;
