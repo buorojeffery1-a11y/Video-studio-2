@@ -1,0 +1,85 @@
+name: BUORON Occlusion Challenge
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  train-occlusion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install CPU training dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy pillow
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Generate held-out multi-object occlusion dataset
+        run: |
+          python buoron/scripts/generate_multi_object_occlusion_dataset.py \
+            --output-dir ./buoron_occlusion_data \
+            --size 64 --frames 12 \
+            --train-clips 48 --validation-clips 8 --test-clips 8 \
+            --seed 20261209
+
+      - name: Train TinyMotion on occlusion training split only
+        run: |
+          python buoron/scripts/train.py \
+            --data-dir ./buoron_occlusion_data/train \
+            --output ./buoron_tinymotion_occlusion.pt \
+            --size 64 --steps 1500 --batch-size 4 --device cpu
+
+      - name: Evaluate on held-out validation split
+        run: |
+          python buoron/scripts/evaluate.py \
+            --data-dir ./buoron_occlusion_data/validation \
+            --checkpoint ./buoron_tinymotion_occlusion.pt \
+            --output ./buoron_occlusion_validation.json \
+            --size 64 --device cpu
+
+      - name: Evaluate once on held-out test split
+        run: |
+          python buoron/scripts/evaluate.py \
+            --data-dir ./buoron_occlusion_data/test \
+            --checkpoint ./buoron_tinymotion_occlusion.pt \
+            --output ./buoron_occlusion_test.json \
+            --size 64 --device cpu
+
+      - name: Generate occlusion preview
+        run: |
+          INPUT_IMAGE="$(find ./buoron_occlusion_data/train -type f -name '*.jpg' | sort | head -n 1)"
+          test -n "$INPUT_IMAGE"
+          python buoron/scripts/generate_preview.py \
+            --image "$INPUT_IMAGE" \
+            --checkpoint ./buoron_tinymotion_occlusion.pt \
+            --output ./buoron_occlusion_preview.gif \
+            --frames 16 --fps 8 --size 64
+
+      - name: Upload occlusion experiment artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: buoron-occlusion-challenge-v0-1
+          path: |
+            buoron_tinymotion_occlusion.pt
+            buoron_occlusion_validation.json
+            buoron_occlusion_test.json
+            buoron_occlusion_preview.gif
+            buoron_occlusion_data/summary.json
+          if-no-files-found: error
+          retention-days: 7
