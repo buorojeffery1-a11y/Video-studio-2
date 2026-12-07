@@ -195,6 +195,8 @@ static bool runBufferTransferProbe(VkPhysicalDevice physical, VkDevice device, V
     VkDeviceMemory srcMem = VK_NULL_HANDLE, dstMem = VK_NULL_HANDLE;
     VkCommandPool pool = VK_NULL_HANDLE;
     VkFence fence = VK_NULL_HANDLE;
+    VkDescriptorSetLayout setLayout = VK_NULL_HANDLE; VkDescriptorPool descriptorPool = VK_NULL_HANDLE;
+    VkPipelineLayout pipelineLayout = VK_NULL_HANDLE; VkShaderModule shader = VK_NULL_HANDLE; VkPipeline pipeline = VK_NULL_HANDLE;
     VkCommandBuffer cmd = VK_NULL_HANDLE;
     void* srcMap = nullptr; void* dstMap = nullptr;
     bool ok = false;
@@ -203,6 +205,11 @@ static bool runBufferTransferProbe(VkPhysicalDevice physical, VkDevice device, V
         if (dstMap) vkUnmapMemory(device, dstMem);
         if (fence) vkDestroyFence(device, fence, nullptr);
         if (pool) vkDestroyCommandPool(device, pool, nullptr);
+        if (pipeline) vkDestroyPipeline(device, pipeline, nullptr);
+        if (shader) vkDestroyShaderModule(device, shader, nullptr);
+        if (pipelineLayout) vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
+        if (descriptorPool) vkDestroyDescriptorPool(device, descriptorPool, nullptr);
+        if (setLayout) vkDestroyDescriptorSetLayout(device, setLayout, nullptr);
         if (src) vkDestroyBuffer(device, src, nullptr);
         if (dst) vkDestroyBuffer(device, dst, nullptr);
         if (srcMem) vkFreeMemory(device, srcMem, nullptr);
@@ -223,7 +230,7 @@ static bool runBufferTransferProbe(VkPhysicalDevice physical, VkDevice device, V
         r = vkAllocateMemory(device, &ai, nullptr, &memory); if (r != VK_SUCCESS) return false;
         return vkBindBufferMemory(device, buffer, memory, 0) == VK_SUCCESS;
     };
-    if (!makeBuffer(VK_BUFFER_USAGE_TRANSFER_SRC_BIT, src, srcMem) || !makeBuffer(VK_BUFFER_USAGE_TRANSFER_DST_BIT, dst, dstMem)) {
+    if (!makeBuffer(VK_BUFFER_USAGE_TRANSFER_SRC_BIT, src, srcMem) || !makeBuffer(VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, dst, dstMem)) {
         out << "GPU buffer transfer setup: FAIL\\n"; cleanup(); return false;
     }
     VkResult r = vkMapMemory(device, srcMem, 0, bytes, 0, &srcMap);
@@ -233,6 +240,28 @@ static bool runBufferTransferProbe(VkPhysicalDevice physical, VkDevice device, V
     for (uint32_t i = 0; i < N; ++i) { input[i] = (i * 17u) ^ 0x5a5a1234u; output[i] = 0u; }
     vkUnmapMemory(device, srcMem); srcMap = nullptr;
     vkUnmapMemory(device, dstMem); dstMap = nullptr;
+    VkDescriptorSetLayoutBinding binding{}; binding.binding = 0; binding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; binding.descriptorCount = 1; binding.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+    VkDescriptorSetLayoutCreateInfo sli{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO}; sli.bindingCount = 1; sli.pBindings = &binding;
+    r = vkCreateDescriptorSetLayout(device, &sli, nullptr, &setLayout);
+    if (r != VK_SUCCESS) { out << "Combined pipeline descriptor layout: FAIL\n"; cleanup(); return false; }
+    VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1}; VkDescriptorPoolCreateInfo dpci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO}; dpci.maxSets = 1; dpci.poolSizeCount = 1; dpci.pPoolSizes = &ps;
+    r = vkCreateDescriptorPool(device, &dpci, nullptr, &descriptorPool);
+    if (r != VK_SUCCESS) { out << "Combined pipeline descriptor pool: FAIL\n"; cleanup(); return false; }
+    VkDescriptorSetAllocateInfo dsai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO}; dsai.descriptorPool = descriptorPool; dsai.descriptorSetCount = 1; dsai.pSetLayouts = &setLayout;
+    VkDescriptorSet set = VK_NULL_HANDLE; r = vkAllocateDescriptorSets(device, &dsai, &set);
+    if (r != VK_SUCCESS) { out << "Combined pipeline descriptor set: FAIL\n"; cleanup(); return false; }
+    VkDescriptorBufferInfo dbi{dst, 0, bytes}; VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}; write.dstSet = set; write.dstBinding = 0; write.descriptorCount = 1; write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; write.pBufferInfo = &dbi; vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
+    VkPipelineLayoutCreateInfo pli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO}; pli.setLayoutCount = 1; pli.pSetLayouts = &setLayout;
+    r = vkCreatePipelineLayout(device, &pli, nullptr, &pipelineLayout);
+    if (r != VK_SUCCESS) { out << "Combined pipeline layout: FAIL\n"; cleanup(); return false; }
+    std::vector<uint32_t> code((kVectorShaderSpvSize + 3) / 4, 0); std::memcpy(code.data(), kVectorShaderSpv, kVectorShaderSpvSize);
+    VkShaderModuleCreateInfo smi{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO}; smi.codeSize = kVectorShaderSpvSize; smi.pCode = code.data();
+    r = vkCreateShaderModule(device, &smi, nullptr, &shader);
+    if (r != VK_SUCCESS) { out << "Combined compute shader module: FAIL\n"; cleanup(); return false; }
+    VkPipelineShaderStageCreateInfo stage{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO}; stage.stage = VK_SHADER_STAGE_COMPUTE_BIT; stage.module = shader; stage.pName = "main";
+    VkComputePipelineCreateInfo cpi{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO}; cpi.stage = stage; cpi.layout = pipelineLayout;
+    r = vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &cpi, nullptr, &pipeline);
+    if (r != VK_SUCCESS) { out << "Combined compute pipeline: FAIL (" << resultName(r) << ")\n"; cleanup(); return false; }
     VkCommandPoolCreateInfo pci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO}; pci.queueFamilyIndex = family;
     r = vkCreateCommandPool(device, &pci, nullptr, &pool);
     if (r != VK_SUCCESS) { out << "GPU buffer transfer command pool: FAIL\\n"; cleanup(); return false; }
@@ -243,11 +272,14 @@ static bool runBufferTransferProbe(VkPhysicalDevice physical, VkDevice device, V
     r = vkBeginCommandBuffer(cmd, &begin);
     if (r != VK_SUCCESS) { out << "GPU buffer transfer command begin: FAIL\\n"; cleanup(); return false; }
     VkBufferCopy region{}; region.size = bytes; vkCmdCopyBuffer(cmd, src, dst, 1, &region);
+    VkBufferMemoryBarrier toCompute{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER}; toCompute.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; toCompute.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT; toCompute.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED; toCompute.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED; toCompute.buffer = dst; toCompute.offset = 0; toCompute.size = bytes;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 1, &toCompute, 0, nullptr);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline); vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout, 0, 1, &set, 0, nullptr); vkCmdDispatch(cmd, (N + 63) / 64, 1, 1);
     VkBufferMemoryBarrier barrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
-    barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+    barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT; barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
     barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED; barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.buffer = dst; barrier.offset = 0; barrier.size = bytes;
-    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1, &barrier, 0, nullptr);
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1, &barrier, 0, nullptr);
     r = vkEndCommandBuffer(cmd);
     if (r != VK_SUCCESS) { out << "GPU buffer transfer command end: FAIL\\n"; cleanup(); return false; }
     VkFenceCreateInfo fci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO}; r = vkCreateFence(device, &fci, nullptr, &fence);
@@ -259,8 +291,8 @@ static bool runBufferTransferProbe(VkPhysicalDevice physical, VkDevice device, V
     r = vkMapMemory(device, dstMem, 0, bytes, 0, &dstMap);
     if (r != VK_SUCCESS) { out << "GPU buffer transfer readback map: FAIL\\n"; cleanup(); return false; }
     output = static_cast<uint32_t*>(dstMap); ok = true;
-    for (uint32_t i = 0; i < N; ++i) if (output[i] != ((i * 17u) ^ 0x5a5a1234u)) { ok = false; break; }
-    out << "GPU-to-GPU buffer copy + readback verification: " << (ok ? "PASS" : "FAIL") << " (" << bytes << " bytes, 1024 values)\\n";
+    for (uint32_t i = 0; i < N; ++i) if (output[i] != (((i * 17u) ^ 0x5a5a1234u) * 3u + 7u)) { ok = false; break; }
+    out << "GPU copy -> compute shader -> readback verification: " << (ok ? "PASS" : "FAIL") << " (" << bytes << " bytes, 1024 values)\\n";
     cleanup(); return ok;
 }
 
@@ -296,7 +328,7 @@ Java_com_videostudio_engine_MainActivity_nativeVulkanReport(JNIEnv* env, jobject
         vkDeviceWaitIdle(device); vkDestroyDevice(device, nullptr);
     }
     vkDestroyInstance(instance, nullptr);
-    out << "\nRESULT: " << (anyPass ? "VULKAN_MEMORY_COMPUTE_AND_TRANSFER_PASS" : "VULKAN_DIAGNOSTIC_TEST_FAILED") << "\n";
+    out << "\nRESULT: " << (anyPass ? "VULKAN_MEMORY_COMPUTE_PIPELINE_PASS" : "VULKAN_DIAGNOSTIC_TEST_FAILED") << "\n";
     out << "This small test does not establish that a large video diffusion model will fit or run efficiently.\n";
     return env->NewStringUTF(out.str().c_str());
 }
