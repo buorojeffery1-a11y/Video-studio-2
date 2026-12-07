@@ -1,0 +1,61 @@
+name: BUORIN Multi-Object and Occlusion Evaluation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  train-and-evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install CPU dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy pillow
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Generate multi-object and occlusion dataset
+        run: |
+          python buoron/scripts/generate_multi_object_occlusion_dataset.py \
+            --output-dir ./buorin_multi_object_data \
+            --seed 20261209 --size 64 --frames 12
+      - name: Train BUORIN v0.3 candidate
+        run: |
+          python buoron/scripts/train.py \
+            --data-dir ./buorin_multi_object_data/train \
+            --output ./buorin_tiny_motion_multi_object.pt \
+            --size 64 --steps 1200 --batch-size 4 --device cpu
+      - name: Evaluate validation split
+        run: |
+          python buoron/scripts/evaluate.py \
+            --data-dir ./buorin_multi_object_data/validation \
+            --checkpoint ./buorin_tiny_motion_multi_object.pt \
+            --output ./evaluation/validation_metrics.json \
+            --size 64 --device cpu
+      - name: Evaluate untouched test split
+        run: |
+          python buoron/scripts/evaluate.py \
+            --data-dir ./buorin_multi_object_data/test \
+            --checkpoint ./buorin_tiny_motion_multi_object.pt \
+            --output ./evaluation/test_metrics.json \
+            --size 64 --device cpu
+      - name: Upload checkpoint, dataset summary, and metrics
+        uses: actions/upload-artifact@v4
+        with:
+          name: buorin-multi-object-occlusion-v0-1
+          path: |
+            buorin_tiny_motion_multi_object.pt
+            buorin_multi_object_data/summary.json
+            evaluation/validation_metrics.json
+            evaluation/test_metrics.json
+          if-no-files-found: error
+          retention-days: 7
