@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "VideoStudioEngine"
-include(":app")
+include(":app", ":studio")

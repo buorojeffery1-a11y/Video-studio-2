@@ -7,8 +7,8 @@ permissions:
   contents: read
 
 jobs:
-  build-debug-apk:
-    name: Build diagnostic APK
+  build-debug-apks:
+    name: Build Android APKs
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -25,13 +25,15 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Build Android diagnostic APK
+      - name: Build diagnostic and Studio APKs
         run: gradle -p engine/android assembleDebug
 
-      - name: Upload APK
+      - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
-          name: video-studio-engine-check
-          path: engine/android/app/build/outputs/apk/debug/app-debug.apk
+          name: video-studio-android-apks
+          path: |
+            engine/android/app/build/outputs/apk/debug/app-debug.apk
+            engine/android/studio/build/outputs/apk/debug/studio-debug.apk
           if-no-files-found: error
           retention-days: 7

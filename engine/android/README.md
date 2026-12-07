@@ -1,36 +1,23 @@
-# Video Studio Engine — Android diagnostic app
+# Video Studio — Android engine
 
-This is the first native Android foundation for the standalone engine. It is deliberately limited to **read-only device diagnostics**.
+The Android project contains two separate applications:
 
-## What it reports
+- `:app` — read-only device/GPU diagnostic app. It does not run AI models.
+- `:studio` — the first Video Studio app shell, designed to stay lightweight on Android 8.0+ devices and tested first on the OPPO CPH2321 / Android 12 target.
 
-- Manufacturer, model, Android version and SDK level
-- SoC model/hardware identifiers when exposed by Android
-- Supported CPU ABIs
-- Total and currently available system RAM
-- OpenGL ES version
-- Vulkan hardware level/version features declared by Android
+## Studio app, milestone 0.1.0
 
-## What it does NOT do
-
-- It does not load or run an AI model.
-- It does not initialise a Vulkan/OpenGL rendering workload.
-- It does not download model files or access the network.
-- It does not change phone settings, request elevated permissions, or run in the background.
-
-A listed Vulkan feature is only a capability declaration. It is not a GPU performance test and does not guarantee compatibility with Wan, MNN, stable-diffusion.cpp or any other inference backend.
+- Native Android home screen with a simple project entry point.
+- Uses Android's system document picker to select a local video. It does not request broad storage access and does not upload the selected file.
+- No AI model, API key, GPU workload, account sign-in, or Supabase connection is used in this milestone.
+- The New project action is a placeholder until the editing timeline is implemented.
 
 ## Build
 
-Open this `android/` folder in Android Studio (or use a local Android SDK + Gradle installation) and build the `app` module. This initial scaffold does not include a Gradle wrapper.
+Open `engine/android/` in Android Studio, or use the GitHub Actions workflow `Android Engine Diagnostic APK` to build both APKs in the cloud. The Studio APK is at `studio/build/outputs/apk/debug/studio-debug.apk`.
 
-Requirements:
-- Android Studio with Android SDK Platform 35
-- JDK 17
-- Android Gradle Plugin 8.7.3 / Gradle 8.9-compatible environment
+Requirements: Android SDK Platform 35, JDK 17, Android Gradle Plugin 8.7.3, Gradle 8.9-compatible environment.
 
-Install the debug APK on the target phone and open **Video Studio Engine Check**. No model download is needed.
+## Device compatibility approach
 
-## Next step
-
-Compare the reported SoC/GPU/ABI/Vulkan information with the exact backend's supported requirements. Do not download or run a video model until that compatibility review is complete.
+Keep the interface native and lightweight, use Android's Storage Access Framework for media selection, and avoid loading large media or AI models into memory. Video decoding/editing and any on-device inference will be added only after separate compatibility tests. The presence of Vulkan alone does not prove that a video-generation backend will run.
