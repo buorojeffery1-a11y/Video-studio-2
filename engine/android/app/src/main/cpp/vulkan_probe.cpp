@@ -3,121 +3,146 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include <cstring>
+#include <cstdint>
+#include <algorithm>
+#include "vector_shader_spv.h"
 
-static std::string resultName(VkResult result) {
-    return std::to_string(static_cast<int>(result));
+static std::string resultName(VkResult r) { return std::to_string(static_cast<int>(r)); }
+
+static bool runVectorCompute(VkPhysicalDevice physical, VkDevice device, VkQueue queue, uint32_t family, std::ostringstream& out) {
+    constexpr uint32_t N = 64;
+    constexpr VkDeviceSize bytes = N * sizeof(uint32_t);
+    VkBuffer buffer = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
+    VkDescriptorPool pool = VK_NULL_HANDLE;
+    VkPipelineLayout pipelineLayout = VK_NULL_HANDLE;
+    VkShaderModule shader = VK_NULL_HANDLE;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    VkCommandPool commandPool = VK_NULL_HANDLE;
+    VkFence fence = VK_NULL_HANDLE;
+    bool passed = false;
+    auto cleanup = [&]() {
+        if (fence) vkDestroyFence(device, fence, nullptr);
+        if (commandPool) vkDestroyCommandPool(device, commandPool, nullptr);
+        if (pipeline) vkDestroyPipeline(device, pipeline, nullptr);
+        if (shader) vkDestroyShaderModule(device, shader, nullptr);
+        if (pipelineLayout) vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
+        if (pool) vkDestroyDescriptorPool(device, pool, nullptr);
+        if (setLayout) vkDestroyDescriptorSetLayout(device, setLayout, nullptr);
+        if (buffer) vkDestroyBuffer(device, buffer, nullptr);
+        if (memory) vkFreeMemory(device, memory, nullptr);
+    };
+    VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bi.size = bytes; bi.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT; bi.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    VkResult r = vkCreateBuffer(device, &bi, nullptr, &buffer);
+    if (r != VK_SUCCESS) { out << "Compute buffer creation: FAIL (" << resultName(r) << ")\n"; cleanup(); return false; }
+    VkMemoryRequirements req{}; vkGetBufferMemoryRequirements(device, buffer, &req);
+    VkPhysicalDeviceMemoryProperties mp{}; vkGetPhysicalDeviceMemoryProperties(physical, &mp);
+    uint32_t memoryType = UINT32_MAX;
+    for (uint32_t i = 0; i < mp.memoryTypeCount; ++i) {
+        VkMemoryPropertyFlags f = mp.memoryTypes[i].propertyFlags;
+        if ((req.memoryTypeBits & (1u << i)) && (f & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) && (f & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) { memoryType = i; break; }
+    }
+    if (memoryType == UINT32_MAX) { out << "Host-visible coherent memory: NOT AVAILABLE\n"; cleanup(); return false; }
+    VkMemoryAllocateInfo mai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO}; mai.allocationSize = req.size; mai.memoryTypeIndex = memoryType;
+    r = vkAllocateMemory(device, &mai, nullptr, &memory);
+    if (r != VK_SUCCESS) { out << "Compute memory allocation: FAIL (" << resultName(r) << ")\n"; cleanup(); return false; }
+    r = vkBindBufferMemory(device, buffer, memory, 0);
+    if (r != VK_SUCCESS) { out << "Compute buffer bind: FAIL (" << resultName(r) << ")\n"; cleanup(); return false; }
+    void* mapped = nullptr; r = vkMapMemory(device, memory, 0, bytes, 0, &mapped);
+    if (r != VK_SUCCESS) { out << "Compute buffer map: FAIL (" << resultName(r) << ")\n"; cleanup(); return false; }
+    auto* values = static_cast<uint32_t*>(mapped);
+    for (uint32_t i = 0; i < N; ++i) values[i] = i;
+    vkUnmapMemory(device, memory);
+
+    VkDescriptorSetLayoutBinding binding{}; binding.binding = 0; binding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; binding.descriptorCount = 1; binding.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+    VkDescriptorSetLayoutCreateInfo sli{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO}; sli.bindingCount = 1; sli.pBindings = &binding;
+    r = vkCreateDescriptorSetLayout(device, &sli, nullptr, &setLayout);
+    if (r != VK_SUCCESS) { out << "Compute descriptor layout: FAIL (" << resultName(r) << ")\n"; cleanup(); return false; }
+    VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1};
+    VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO}; pci.maxSets = 1; pci.poolSizeCount = 1; pci.pPoolSizes = &ps;
+    r = vkCreateDescriptorPool(device, &pci, nullptr, &pool);
+    if (r != VK_SUCCESS) { out << "Compute descriptor pool: FAIL (" << resultName(r) << ")\n"; cleanup(); return false; }
+    VkDescriptorSetAllocateInfo dsai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO}; dsai.descriptorPool = pool; dsai.descriptorSetCount = 1; dsai.pSetLayouts = &setLayout;
+    VkDescriptorSet set = VK_NULL_HANDLE; r = vkAllocateDescriptorSets(device, &dsai, &set);
+    if (r != VK_SUCCESS) { out << "Compute descriptor set: FAIL (" << resultName(r) << ")\n"; cleanup(); return false; }
+    VkDescriptorBufferInfo dbi{buffer, 0, bytes};
+    VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}; write.dstSet = set; write.dstBinding = 0; write.descriptorCount = 1; write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; write.pBufferInfo = &dbi;
+    vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
+    VkPipelineLayoutCreateInfo pli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO}; pli.setLayoutCount = 1; pli.pSetLayouts = &setLayout;
+    r = vkCreatePipelineLayout(device, &pli, nullptr, &pipelineLayout);
+    if (r != VK_SUCCESS) { out << "Compute pipeline layout: FAIL (" << resultName(r) << ")\n"; cleanup(); return false; }
+    std::vector<uint32_t> code((kVectorShaderSpvSize + 3) / 4, 0); std::memcpy(code.data(), kVectorShaderSpv, kVectorShaderSpvSize);
+    VkShaderModuleCreateInfo smi{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO}; smi.codeSize = kVectorShaderSpvSize; smi.pCode = code.data();
+    r = vkCreateShaderModule(device, &smi, nullptr, &shader);
+    if (r != VK_SUCCESS) { out << "Compute shader module: FAIL (" << resultName(r) << ")\n"; cleanup(); return false; }
+    VkPipelineShaderStageCreateInfo stage{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO}; stage.stage = VK_SHADER_STAGE_COMPUTE_BIT; stage.module = shader; stage.pName = "main";
+    VkComputePipelineCreateInfo cpi{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO}; cpi.stage = stage; cpi.layout = pipelineLayout;
+    r = vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &cpi, nullptr, &pipeline);
+    if (r != VK_SUCCESS) { out << "Compute pipeline creation: FAIL (" << resultName(r) << ")\n"; cleanup(); return false; }
+    VkCommandPoolCreateInfo cpci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO}; cpci.queueFamilyIndex = family;
+    r = vkCreateCommandPool(device, &cpci, nullptr, &commandPool);
+    if (r != VK_SUCCESS) { out << "Compute command pool: FAIL (" << resultName(r) << ")\n"; cleanup(); return false; }
+    VkCommandBufferAllocateInfo cbai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO}; cbai.commandPool = commandPool; cbai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; cbai.commandBufferCount = 1;
+    VkCommandBuffer command = VK_NULL_HANDLE; r = vkAllocateCommandBuffers(device, &cbai, &command);
+    if (r != VK_SUCCESS) { out << "Compute command buffer: FAIL (" << resultName(r) << ")\n"; cleanup(); return false; }
+    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO}; begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    r = vkBeginCommandBuffer(command, &begin);
+    if (r != VK_SUCCESS) { out << "Compute command begin: FAIL (" << resultName(r) << ")\n"; cleanup(); return false; }
+    vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+    vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout, 0, 1, &set, 0, nullptr);
+    vkCmdDispatch(command, 1, 1, 1);
+    r = vkEndCommandBuffer(command);
+    if (r != VK_SUCCESS) { out << "Compute command end: FAIL (" << resultName(r) << ")\n"; cleanup(); return false; }
+    VkFenceCreateInfo fci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO}; r = vkCreateFence(device, &fci, nullptr, &fence);
+    if (r != VK_SUCCESS) { out << "Compute fence: FAIL (" << resultName(r) << ")\n"; cleanup(); return false; }
+    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO}; submit.commandBufferCount = 1; submit.pCommandBuffers = &command;
+    r = vkQueueSubmit(queue, 1, &submit, fence);
+    if (r == VK_SUCCESS) r = vkWaitForFences(device, 1, &fence, VK_TRUE, 5000000000ULL);
+    if (r != VK_SUCCESS) { out << "GPU compute execution: FAIL/TIMEOUT (" << resultName(r) << ")\n"; cleanup(); return false; }
+    r = vkMapMemory(device, memory, 0, bytes, 0, &mapped);
+    if (r != VK_SUCCESS) { out << "GPU result readback: FAIL (" << resultName(r) << ")\n"; cleanup(); return false; }
+    values = static_cast<uint32_t*>(mapped);
+    passed = true;
+    for (uint32_t i = 0; i < N; ++i) if (values[i] != i * 3u + 7u) { passed = false; break; }
+    vkUnmapMemory(device, memory);
+    out << "GPU shader dispatch: " << (passed ? "PASS" : "FAIL") << " (64 work items)\n";
+    out << "GPU-to-CPU result verification: " << (passed ? "PASS" : "FAIL") << "\n";
+    cleanup();
+    return passed;
 }
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_videostudio_engine_MainActivity_nativeVulkanReport(JNIEnv* env, jobject) {
     std::ostringstream out;
-    out << "NATIVE VULKAN DRIVER PROBE\n";
-    VkApplicationInfo appInfo{};
-    appInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
-    appInfo.pApplicationName = "Video Studio Hardware Check";
-    appInfo.applicationVersion = VK_MAKE_VERSION(0, 1, 0);
-    appInfo.pEngineName = "Video Studio";
-    appInfo.engineVersion = VK_MAKE_VERSION(0, 1, 0);
-    appInfo.apiVersion = VK_API_VERSION_1_0;
-    VkInstanceCreateInfo instanceInfo{};
-    instanceInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
-    instanceInfo.pApplicationInfo = &appInfo;
-    VkInstance instance = VK_NULL_HANDLE;
-    VkResult status = vkCreateInstance(&instanceInfo, nullptr, &instance);
-    if (status != VK_SUCCESS) {
-        out << "Vulkan instance creation: FAILED (VkResult " << resultName(status) << ")\n";
-        return env->NewStringUTF(out.str().c_str());
+    VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO}; app.pApplicationName = "Video Studio Compute Test"; app.apiVersion = VK_API_VERSION_1_0;
+    VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO}; ici.pApplicationInfo = &app;
+    VkInstance instance = VK_NULL_HANDLE; VkResult r = vkCreateInstance(&ici, nullptr, &instance);
+    if (r != VK_SUCCESS) { out << "Vulkan instance creation: FAIL (" << resultName(r) << ")"; return env->NewStringUTF(out.str().c_str()); }
+    uint32_t count = 0; vkEnumeratePhysicalDevices(instance, &count, nullptr);
+    std::vector<VkPhysicalDevice> devices(count); if (count) vkEnumeratePhysicalDevices(instance, &count, devices.data());
+    out << "Physical Vulkan devices: " << count << "\n";
+    bool anyPass = false;
+    for (auto physical : devices) {
+        VkPhysicalDeviceProperties props{}; vkGetPhysicalDeviceProperties(physical, &props);
+        out << "GPU: " << props.deviceName << "\n";
+        uint32_t qCount = 0; vkGetPhysicalDeviceQueueFamilyProperties(physical, &qCount, nullptr);
+        std::vector<VkQueueFamilyProperties> qprops(qCount); vkGetPhysicalDeviceQueueFamilyProperties(physical, &qCount, qprops.data());
+        uint32_t family = UINT32_MAX;
+        for (uint32_t i = 0; i < qCount; ++i) if ((qprops[i].queueFlags & VK_QUEUE_COMPUTE_BIT) && qprops[i].queueCount) { family = i; break; }
+        if (family == UINT32_MAX) { out << "Compute queue: NOT AVAILABLE\n"; continue; }
+        float priority = 1.0f; VkDeviceQueueCreateInfo qci{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO}; qci.queueFamilyIndex = family; qci.queueCount = 1; qci.pQueuePriorities = &priority;
+        VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO}; dci.queueCreateInfoCount = 1; dci.pQueueCreateInfos = &qci;
+        VkDevice device = VK_NULL_HANDLE; r = vkCreateDevice(physical, &dci, nullptr, &device);
+        if (r != VK_SUCCESS) { out << "Logical device: FAIL (" << resultName(r) << ")\n"; continue; }
+        VkQueue queue = VK_NULL_HANDLE; vkGetDeviceQueue(device, family, 0, &queue);
+        anyPass = runVectorCompute(physical, device, queue, family, out) || anyPass;
+        vkDeviceWaitIdle(device); vkDestroyDevice(device, nullptr);
     }
-
-    uint32_t physicalCount = 0;
-    status = vkEnumeratePhysicalDevices(instance, &physicalCount, nullptr);
-    if (status != VK_SUCCESS || physicalCount == 0) {
-        out << "Physical Vulkan devices: none (VkResult " << resultName(status) << ")\n";
-        vkDestroyInstance(instance, nullptr);
-        return env->NewStringUTF(out.str().c_str());
-    }
-    std::vector<VkPhysicalDevice> devices(physicalCount);
-    status = vkEnumeratePhysicalDevices(instance, &physicalCount, devices.data());
-    if (status != VK_SUCCESS) {
-        out << "Physical-device enumeration failed (VkResult " << resultName(status) << ")\n";
-        vkDestroyInstance(instance, nullptr);
-        return env->NewStringUTF(out.str().c_str());
-    }
-
-    out << "Physical Vulkan devices: " << physicalCount << "\n";
-    for (uint32_t i = 0; i < physicalCount; ++i) {
-        VkPhysicalDevice physical = devices[i];
-        VkPhysicalDeviceProperties props{};
-        VkPhysicalDeviceMemoryProperties memory{};
-        vkGetPhysicalDeviceProperties(physical, &props);
-        vkGetPhysicalDeviceMemoryProperties(physical, &memory);
-        out << "\nDEVICE " << (i + 1) << "\n";
-        out << "Name: " << props.deviceName << "\n";
-        out << "Vendor ID: 0x" << std::hex << props.vendorID << std::dec << "\n";
-        out << "Vulkan API: " << VK_VERSION_MAJOR(props.apiVersion) << "."
-            << VK_VERSION_MINOR(props.apiVersion) << "." << VK_VERSION_PATCH(props.apiVersion) << "\n";
-        out << "Max image dimension: " << props.limits.maxImageDimension2D << "\n";
-        out << "Max compute workgroup invocations: " << props.limits.maxComputeWorkGroupInvocations << "\n";
-        out << "Max compute workgroup size: " << props.limits.maxComputeWorkGroupSize[0] << " x "
-            << props.limits.maxComputeWorkGroupSize[1] << " x " << props.limits.maxComputeWorkGroupSize[2] << "\n";
-        out << "Max storage buffer range: " << props.limits.maxStorageBufferRange << " bytes\n";
-        uint64_t localBytes = 0;
-        for (uint32_t h = 0; h < memory.memoryHeapCount; ++h) {
-            if ((memory.memoryHeaps[h].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0)
-                localBytes += memory.memoryHeaps[h].size;
-        }
-        out << "Device-local heaps reported: " << (localBytes / (1024 * 1024)) << " MB\n";
-
-        uint32_t queueCount = 0;
-        vkGetPhysicalDeviceQueueFamilyProperties(physical, &queueCount, nullptr);
-        std::vector<VkQueueFamilyProperties> queues(queueCount);
-        vkGetPhysicalDeviceQueueFamilyProperties(physical, &queueCount, queues.data());
-        int32_t computeFamily = -1;
-        int32_t dedicatedFamily = -1;
-        for (uint32_t q = 0; q < queueCount; ++q) {
-            VkQueueFlags flags = queues[q].queueFlags;
-            if ((flags & VK_QUEUE_COMPUTE_BIT) && queues[q].queueCount > 0) {
-                if (computeFamily < 0) computeFamily = static_cast<int32_t>(q);
-                if ((flags & VK_QUEUE_GRAPHICS_BIT) == 0) {
-                    dedicatedFamily = static_cast<int32_t>(q);
-                    break;
-                }
-            }
-        }
-        if (dedicatedFamily >= 0) computeFamily = dedicatedFamily;
-        if (computeFamily < 0) {
-            out << "Compute queue: NOT AVAILABLE\n";
-            continue;
-        }
-        out << "Compute queue family: " << computeFamily
-            << (dedicatedFamily >= 0 ? " (dedicated)" : " (shared with graphics)") << "\n";
-
-        float priority = 1.0f;
-        VkDeviceQueueCreateInfo queueInfo{};
-        queueInfo.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
-        queueInfo.queueFamilyIndex = static_cast<uint32_t>(computeFamily);
-        queueInfo.queueCount = 1;
-        queueInfo.pQueuePriorities = &priority;
-        VkDeviceCreateInfo deviceInfo{};
-        deviceInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
-        deviceInfo.queueCreateInfoCount = 1;
-        deviceInfo.pQueueCreateInfos = &queueInfo;
-        VkDevice logicalDevice = VK_NULL_HANDLE;
-        VkResult deviceStatus = vkCreateDevice(physical, &deviceInfo, nullptr, &logicalDevice);
-        if (deviceStatus != VK_SUCCESS) {
-            out << "Logical device creation: FAILED (VkResult " << resultName(deviceStatus) << ")\n";
-            continue;
-        }
-        VkQueue computeQueue = VK_NULL_HANDLE;
-        vkGetDeviceQueue(logicalDevice, static_cast<uint32_t>(computeFamily), 0, &computeQueue);
-        out << "Logical device creation: SUCCESS\n";
-        out << "Compute queue handle: " << (computeQueue ? "available" : "null") << "\n";
-        out << "Compute queue setup: " << (computeQueue ? "PASS" : "FAIL") << "\n";
-        vkDeviceWaitIdle(logicalDevice);
-        vkDestroyDevice(logicalDevice, nullptr);
-    }
-    out << "\nLIMITATION\n";
-    out << "This confirms Vulkan device and compute-queue initialisation only. It does NOT prove that Wan 2.1, a diffusion shader, or a full video-generation workload will fit or run on this phone.\n";
     vkDestroyInstance(instance, nullptr);
+    out << "\nRESULT: " << (anyPass ? "COMPUTE_SHADER_AND_READBACK_PASS" : "COMPUTE_SHADER_TEST_FAILED") << "\n";
+    out << "This small test does not establish that a large video diffusion model will fit or run efficiently.\n";
     return env->NewStringUTF(out.str().c_str());
 }
