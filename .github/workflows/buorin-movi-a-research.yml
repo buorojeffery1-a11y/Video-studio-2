@@ -85,8 +85,11 @@ jobs:
             buorin_movi_a_research.pt
             buorin_movi_a_sample/summary.json
             buorin_movi_a_sample/train/manifest.jsonl
+            buorin_movi_a_sample/train/*_annotations.npz
             buorin_movi_a_sample/validation/manifest.jsonl
+            buorin_movi_a_sample/validation/*_annotations.npz
             buorin_movi_a_sample/test/manifest.jsonl
+            buorin_movi_a_sample/test/*_annotations.npz
             evaluation/movi_validation_metrics.json
             evaluation/movi_test_metrics.json
           if-no-files-found: error
