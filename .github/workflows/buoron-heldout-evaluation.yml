@@ -1,0 +1,68 @@
+name: BUORON Held-Out Motion Evaluation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate-held-out:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install CPU evaluation dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy pillow
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Generate deterministic synthetic dataset
+        run: |
+          python buoron/scripts/generate_synthetic_motion_dataset.py --output-dir ./buoron_synthetic_data
+
+      - name: Reproduce baseline training checkpoint
+        run: |
+          python buoron/scripts/train.py \
+            --data-dir ./buoron_synthetic_data/train \
+            --output ./buoron_tiny_motion_synthetic.pt \
+            --size 64 \
+            --steps 100 \
+            --batch-size 4 \
+            --device cpu
+
+      - name: Evaluate on validation split
+        run: |
+          python buoron/scripts/evaluate.py \
+            --data-dir ./buoron_synthetic_data/validation \
+            --checkpoint ./buoron_tiny_motion_synthetic.pt \
+            --output ./evaluation/validation_metrics.json \
+            --size 64 --device cpu
+
+      - name: Evaluate on untouched test split
+        run: |
+          python buoron/scripts/evaluate.py \
+            --data-dir ./buoron_synthetic_data/test \
+            --checkpoint ./buoron_tiny_motion_synthetic.pt \
+            --output ./evaluation/test_metrics.json \
+            --size 64 --device cpu
+
+      - name: Upload checkpoint and evaluation reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: buoron-held-out-evaluation-v0-1
+          path: |
+            buoron_tiny_motion_synthetic.pt
+            evaluation/validation_metrics.json
+            evaluation/test_metrics.json
+          if-no-files-found: error
+          retention-days: 7
