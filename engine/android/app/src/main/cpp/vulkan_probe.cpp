@@ -196,7 +196,9 @@ Java_com_videostudio_engine_MainActivity_nativeVulkanReport(JNIEnv* env, jobject
         VkDevice device = VK_NULL_HANDLE; r = vkCreateDevice(physical, &dci, nullptr, &device);
         if (r != VK_SUCCESS) { out << "Logical device: FAIL (" << resultName(r) << ")\n"; continue; }
         VkQueue queue = VK_NULL_HANDLE; vkGetDeviceQueue(device, family, 0, &queue);
-        const bool memoryPass = runMemoryAllocationProbe(physical, device, out);\n        const bool computePass = runVectorCompute(physical, device, queue, family, out);\n        anyPass = (memoryPass && computePass) || anyPass;
+        const bool memoryPass = runMemoryAllocationProbe(physical, device, out);
+        const bool computePass = runVectorCompute(physical, device, queue, family, out);
+        anyPass = (memoryPass && computePass) || anyPass;
         vkDeviceWaitIdle(device); vkDestroyDevice(device, nullptr);
     }
     vkDestroyInstance(instance, nullptr);
