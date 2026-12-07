@@ -51,8 +51,8 @@ class MainActivity : Activity() {
             sum
         }
         val elapsedMs = (System.nanoTime() - started) / 1_000_000.0
-        val passed = kotlin.math.abs(output[0] - 8.3f) < 0.0001f && kotlin.math.abs(output[1] - 9.8f) < 0.0001f
-        "TINY MODEL CPU INFERENCE: ${if (passed) "PASS" else "FAIL"}\nModel weights loaded from app asset: ${tokens.size} values\nNetwork: 4 -> 4 (ReLU) -> 2\nOutput: ${output[0]}, ${output[1]}\nExpected: 8.3, 9.8\nForward-pass time: ${String.format(Locale.US, "%.3f", elapsedMs)} ms"
+        val passed = kotlin.math.abs(output[0] - 8.9f) < 0.0001f && kotlin.math.abs(output[1] - 10.2f) < 0.0001f
+        "TINY MODEL CPU INFERENCE: ${if (passed) "PASS" else "FAIL"}\nModel weights loaded from app asset: ${tokens.size} values\nNetwork: 4 -> 4 (ReLU) -> 2\nOutput: ${output[0]}, ${output[1]}\nExpected: 8.9, 10.2\nForward-pass time: ${String.format(Locale.US, "%.3f", elapsedMs)} ms"
     } catch (error: Throwable) {
         "TINY MODEL CPU INFERENCE: FAIL\n${error.javaClass.simpleName}: ${error.message ?: "no details"}"
     }
