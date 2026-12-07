@@ -48,9 +48,11 @@ class Storyboard:
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "Storyboard":
+        raw_characters = data.get("characters", [])
+        character_items = raw_characters.values() if isinstance(raw_characters, dict) else raw_characters
         chars = {
             str(item["character_id"]): Character(**item)
-            for item in data.get("characters", [])
+            for item in character_items
         }
         scenes = [Scene(**item) for item in data.get("scenes", [])]
         board = cls(
