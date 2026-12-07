@@ -56,6 +56,13 @@ jobs:
             --checkpoint ./buoron_tinymotion_completion.pt \
             --output ./buoron_completion_test.json \
             --size 64 --device cpu
+      - name: Render held-out test preview
+        run: |
+          python buoron/scripts/preview_completion.py \
+            --data-dir ./buoron_completion_data/test \
+            --checkpoint ./buoron_tinymotion_completion.pt \
+            --output ./buoron_completion_preview.gif \
+            --size 64 --device cpu
       - name: Upload completion experiment artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -64,6 +71,7 @@ jobs:
             buoron_tinymotion_completion.pt
             buoron_completion_validation.json
             buoron_completion_test.json
+            buoron_completion_preview.gif
             buoron_completion_data/summary.json
           if-no-files-found: error
           retention-days: 7
