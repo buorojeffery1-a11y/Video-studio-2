@@ -178,4 +178,8 @@ class BuorinTinyMotionCompletion(nn.Module):
         warped = F.grid_sample(image, sample_grid, mode="bilinear",
                                padding_mode="border", align_corners=True)
         frame = (warped + residual).clamp(0.0, 1.0)
+        # grid_sample can introduce tiny floating-point differences even for
+        # an identity grid. Guarantee exact identity when the requested time
+        # is zero, which is an important invariant for video frame prediction.
+        frame = torch.where(tmap == 0, image, frame)
         return frame, flow, residual
