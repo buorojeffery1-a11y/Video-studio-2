@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np,torch
 from PIL import Image
 ROOT=Path(__file__).resolve().parents[1]; sys.path.insert(0,str(ROOT/'src'))
-from buoron_core import BuorinTinyMotion
+from buoron_core.model import BuorinTinyMotion
 
 def image_tensor(path,size):
  im=Image.open(path).convert('RGB').resize((size,size),Image.Resampling.BILINEAR)
