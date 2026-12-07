@@ -1,0 +1,68 @@
+name: BUORIN Held-Out Motion Evaluation - New Seed
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate-held-out:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install CPU evaluation dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy pillow
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Generate a fresh synthetic dataset with a different seed
+        run: |
+          python buoron/scripts/generate_synthetic_motion_dataset.py --output-dir ./buorin_synthetic_data --seed 20261208
+
+      - name: Train BUORIN TinyMotion v0.2
+        run: |
+          python buoron/scripts/train.py \
+            --data-dir ./buorin_synthetic_data/train \
+            --output ./buorin_tiny_motion_seed2.pt \
+            --size 64 \
+            --steps 1200 \
+            --batch-size 4 \
+            --device cpu
+
+      - name: Evaluate validation split
+        run: |
+          python buoron/scripts/evaluate.py \
+            --data-dir ./buorin_synthetic_data/validation \
+            --checkpoint ./buorin_tiny_motion_seed2.pt \
+            --output ./evaluation/validation_metrics.json \
+            --size 64 --device cpu
+
+      - name: Evaluate untouched test split
+        run: |
+          python buoron/scripts/evaluate.py \
+            --data-dir ./buorin_synthetic_data/test \
+            --checkpoint ./buorin_tiny_motion_seed2.pt \
+            --output ./evaluation/test_metrics.json \
+            --size 64 --device cpu
+
+      - name: Upload checkpoint and evaluation reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: buorin-held-out-evaluation-v0-2-seed-20261208
+          path: |
+            buorin_tiny_motion_seed2.pt
+            evaluation/validation_metrics.json
+            evaluation/test_metrics.json
+          if-no-files-found: error
+          retention-days: 7
