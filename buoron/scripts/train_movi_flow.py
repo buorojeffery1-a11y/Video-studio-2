@@ -14,7 +14,7 @@ from PIL import Image
 from torch.utils.data import DataLoader, Dataset
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'src'))
-from buoron_core import BuorinTinyMotion
+from buoron_core.model import BuorinTinyMotion
 
 class MoviPairs(Dataset):
     def __init__(self, root: Path, size: int, max_flow: float):
