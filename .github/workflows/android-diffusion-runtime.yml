@@ -1,0 +1,67 @@
+name: Android Diffusion Runtime Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-android-arm64:
+    name: Build stable-diffusion.cpp for Android ARM64 (CPU baseline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out Video Studio
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+
+      - name: Install Android NDK and CMake
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Fetch stable-diffusion.cpp and submodules
+        run: |
+          git clone --depth 1 --recursive https://github.com/leejet/stable-diffusion.cpp.git external/stable-diffusion.cpp
+
+      - name: Configure Android ARM64 CPU build
+        run: |
+          NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          cmake -S external/stable-diffusion.cpp -B build-android -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-28 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DGGML_NATIVE=OFF \
+            -DGGML_OPENMP=OFF \
+            -DSD_VULKAN=OFF \
+            -DSD_OPENCL=OFF \
+            -DSD_METAL=OFF \
+            -DSD_CUDA=OFF \
+            -DSD_WEBP=OFF \
+            -DSD_WEBM=OFF \
+            -DSD_OPENSSL=OFF
+
+      - name: Compile native runtime
+        run: |
+          cmake --build build-android --parallel 2
+
+      - name: Collect Android native outputs
+        run: |
+          mkdir -p runtime-artifact
+          find build-android -type f \( -name '*.so' -o -name '*.a' -o -name 'sd-cli' \) -print
+          find build-android -type f \( -name '*.so' -o -name '*.a' -o -name 'sd-cli' \) -exec cp --parents {} runtime-artifact/ \;
+          test -n "$(find runtime-artifact -type f -print -quit)"
+          printf 'Android ABI: arm64-v8a\nBackend: CPU baseline\n' > runtime-artifact/BUILD-INFO.txt
+
+      - name: Upload native runtime
+        uses: actions/upload-artifact@v4
+        with:
+          name: stable-diffusion-cpp-android-arm64-cpu
+          path: runtime-artifact/
+          if-no-files-found: error
+          retention-days: 7
