@@ -77,12 +77,42 @@ jobs:
             --size 64 \
             --device cpu
 
+      - name: Train separate motion-supervised checkpoint
+        run: |
+          python buoron/scripts/train_movi_flow.py \
+            --data-dir ./buorin_movi_a_sample/train \
+            --output ./buorin_movi_a_flow_supervised.pt \
+            --size 64 \
+            --steps 1600 \
+            --batch-size 4 \
+            --max-flow 0.45 \
+            --device cpu
+
+      - name: Evaluate supervised flow on held-out validation clips
+        run: |
+          python buoron/scripts/evaluate_movi_flow.py \
+            --data-dir ./buorin_movi_a_sample/validation \
+            --checkpoint ./buorin_movi_a_flow_supervised.pt \
+            --output ./evaluation/movi_flow_validation_metrics.json \
+            --size 64 \
+            --device cpu
+
+      - name: Evaluate supervised flow on official validation test clips
+        run: |
+          python buoron/scripts/evaluate_movi_flow.py \
+            --data-dir ./buorin_movi_a_sample/test \
+            --checkpoint ./buorin_movi_a_flow_supervised.pt \
+            --output ./evaluation/movi_flow_test_metrics.json \
+            --size 64 \
+            --device cpu
+
       - name: Upload research artifacts
         uses: actions/upload-artifact@v4
         with:
           name: buorin-movi-a-research-pilot
           path: |
             buorin_movi_a_research.pt
+            buorin_movi_a_flow_supervised.pt
             buorin_movi_a_sample/summary.json
             buorin_movi_a_sample/train/manifest.jsonl
             buorin_movi_a_sample/train/*_annotations.npz
@@ -92,5 +122,7 @@ jobs:
             buorin_movi_a_sample/test/*_annotations.npz
             evaluation/movi_validation_metrics.json
             evaluation/movi_test_metrics.json
+            evaluation/movi_flow_validation_metrics.json
+            evaluation/movi_flow_test_metrics.json
           if-no-files-found: error
           retention-days: 7
