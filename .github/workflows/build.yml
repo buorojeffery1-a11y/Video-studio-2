@@ -1,5 +1,6 @@
 name: Build Video Studio
 on:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
