@@ -1,10 +1,12 @@
-name: BUORON ONNX Export and Parity
+name: BUORON ONNX Export and Android CPU Test
 
 on:
   workflow_dispatch:
   push:
     paths:
       - 'buoron/**'
+      - 'engine/android/buoron/**'
+      - 'engine/android/settings.gradle.kts'
       - '.github/workflows/buoron-onnx-export.yml'
 
 permissions:
@@ -26,10 +28,34 @@ jobs:
           python -m pip install torch onnx onnxruntime numpy
       - name: Export BUORON and verify ONNX numerical parity
         run: python buoron/scripts/onnx_smoke.py
+      - name: Package exported model into Android test app
+        run: |
+          mkdir -p engine/android/buoron/src/main/assets
+          cp buoron/artifacts/buoron_tiny_motion.onnx engine/android/buoron/src/main/assets/buoron_tiny_motion.onnx
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build BUORON Android test APK
+        run: gradle -p engine/android :buoron:assembleDebug
       - name: Upload ONNX model artifact
         uses: actions/upload-artifact@v4
         with:
           name: buoron-tiny-motion-onnx
           path: buoron/artifacts/buoron_tiny_motion.onnx
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload BUORON Android test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: buoron-android-cpu-test
+          path: engine/android/buoron/build/outputs/apk/debug/buoron-debug.apk
           if-no-files-found: error
           retention-days: 7
