@@ -5,13 +5,14 @@
 #include <vector>
 #include <cstring>
 #include <cstdint>
+#include <chrono>
 #include <algorithm>
 #include "vector_shader_spv.h"
 
 static std::string resultName(VkResult r) { return std::to_string(static_cast<int>(r)); }
 
 static bool runVectorCompute(VkPhysicalDevice physical, VkDevice device, VkQueue queue, uint32_t family, std::ostringstream& out) {
-    constexpr uint32_t N = 64;
+    constexpr uint32_t N = 4096;
     constexpr VkDeviceSize bytes = N * sizeof(uint32_t);
     VkBuffer buffer = VK_NULL_HANDLE;
     VkDeviceMemory memory = VK_NULL_HANDLE;
@@ -51,7 +52,9 @@ static bool runVectorCompute(VkPhysicalDevice physical, VkDevice device, VkQueue
     if (r != VK_SUCCESS) { out << "Compute memory allocation: FAIL (" << resultName(r) << ")\n"; cleanup(); return false; }
     r = vkBindBufferMemory(device, buffer, memory, 0);
     if (r != VK_SUCCESS) { out << "Compute buffer bind: FAIL (" << resultName(r) << ")\n"; cleanup(); return false; }
-    void* mapped = nullptr; r = vkMapMemory(device, memory, 0, bytes, 0, &mapped);
+    void* mapped = nullptr; const double elapsedMs = std::chrono::duration<double, std::milli>(gpuEnd - gpuStart).count();
+    out << "GPU dispatch + completion (CPU-measured): " << elapsedMs << " ms\\n";
+    r = vkMapMemory(device, memory, 0, bytes, 0, &mapped);
     if (r != VK_SUCCESS) { out << "Compute buffer map: FAIL (" << resultName(r) << ")\n"; cleanup(); return false; }
     auto* values = static_cast<uint32_t*>(mapped);
     for (uint32_t i = 0; i < N; ++i) values[i] = i;
@@ -93,14 +96,25 @@ static bool runVectorCompute(VkPhysicalDevice physical, VkDevice device, VkQueue
     if (r != VK_SUCCESS) { out << "Compute command begin: FAIL (" << resultName(r) << ")\n"; cleanup(); return false; }
     vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
     vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout, 0, 1, &set, 0, nullptr);
-    vkCmdDispatch(command, 1, 1, 1);
+    vkCmdDispatch(command, (N + 63) / 64, 1, 1);
+    VkBufferMemoryBarrier readbackBarrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+    readbackBarrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    readbackBarrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+    readbackBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    readbackBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    readbackBarrier.buffer = buffer;
+    readbackBarrier.offset = 0;
+    readbackBarrier.size = bytes;
+    vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1, &readbackBarrier, 0, nullptr);
     r = vkEndCommandBuffer(command);
     if (r != VK_SUCCESS) { out << "Compute command end: FAIL (" << resultName(r) << ")\n"; cleanup(); return false; }
     VkFenceCreateInfo fci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO}; r = vkCreateFence(device, &fci, nullptr, &fence);
     if (r != VK_SUCCESS) { out << "Compute fence: FAIL (" << resultName(r) << ")\n"; cleanup(); return false; }
     VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO}; submit.commandBufferCount = 1; submit.pCommandBuffers = &command;
+    const auto gpuStart = std::chrono::steady_clock::now();
     r = vkQueueSubmit(queue, 1, &submit, fence);
     if (r == VK_SUCCESS) r = vkWaitForFences(device, 1, &fence, VK_TRUE, 5000000000ULL);
+    const auto gpuEnd = std::chrono::steady_clock::now();
     if (r != VK_SUCCESS) { out << "GPU compute execution: FAIL/TIMEOUT (" << resultName(r) << ")\n"; cleanup(); return false; }
     r = vkMapMemory(device, memory, 0, bytes, 0, &mapped);
     if (r != VK_SUCCESS) { out << "GPU result readback: FAIL (" << resultName(r) << ")\n"; cleanup(); return false; }
