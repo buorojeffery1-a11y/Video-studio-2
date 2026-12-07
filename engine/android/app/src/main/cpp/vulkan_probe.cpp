@@ -187,6 +187,83 @@ static bool runVectorCompute(VkPhysicalDevice physical, VkDevice device, VkQueue
     return passed;
 }
 
+
+static bool runBufferTransferProbe(VkPhysicalDevice physical, VkDevice device, VkQueue queue, uint32_t family, std::ostream& out) {
+    constexpr uint32_t N = 1024;
+    constexpr VkDeviceSize bytes = N * sizeof(uint32_t);
+    VkBuffer src = VK_NULL_HANDLE, dst = VK_NULL_HANDLE;
+    VkDeviceMemory srcMem = VK_NULL_HANDLE, dstMem = VK_NULL_HANDLE;
+    VkCommandPool pool = VK_NULL_HANDLE;
+    VkFence fence = VK_NULL_HANDLE;
+    VkCommandBuffer cmd = VK_NULL_HANDLE;
+    void* srcMap = nullptr; void* dstMap = nullptr;
+    bool ok = false;
+    auto cleanup = [&]() {
+        if (srcMap) vkUnmapMemory(device, srcMem);
+        if (dstMap) vkUnmapMemory(device, dstMem);
+        if (fence) vkDestroyFence(device, fence, nullptr);
+        if (pool) vkDestroyCommandPool(device, pool, nullptr);
+        if (src) vkDestroyBuffer(device, src, nullptr);
+        if (dst) vkDestroyBuffer(device, dst, nullptr);
+        if (srcMem) vkFreeMemory(device, srcMem, nullptr);
+        if (dstMem) vkFreeMemory(device, dstMem, nullptr);
+    };
+    VkPhysicalDeviceMemoryProperties mp{}; vkGetPhysicalDeviceMemoryProperties(physical, &mp);
+    auto makeBuffer = [&](VkBufferUsageFlags usage, VkBuffer& buffer, VkDeviceMemory& memory) -> bool {
+        VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO}; bi.size = bytes; bi.usage = usage; bi.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        VkResult r = vkCreateBuffer(device, &bi, nullptr, &buffer); if (r != VK_SUCCESS) return false;
+        VkMemoryRequirements req{}; vkGetBufferMemoryRequirements(device, buffer, &req);
+        uint32_t type = UINT32_MAX;
+        for (uint32_t i = 0; i < mp.memoryTypeCount; ++i) {
+            VkMemoryPropertyFlags f = mp.memoryTypes[i].propertyFlags;
+            if ((req.memoryTypeBits & (1u << i)) && (f & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) && (f & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) { type = i; break; }
+        }
+        if (type == UINT32_MAX) return false;
+        VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO}; ai.allocationSize = req.size; ai.memoryTypeIndex = type;
+        r = vkAllocateMemory(device, &ai, nullptr, &memory); if (r != VK_SUCCESS) return false;
+        return vkBindBufferMemory(device, buffer, memory, 0) == VK_SUCCESS;
+    };
+    if (!makeBuffer(VK_BUFFER_USAGE_TRANSFER_SRC_BIT, src, srcMem) || !makeBuffer(VK_BUFFER_USAGE_TRANSFER_DST_BIT, dst, dstMem)) {
+        out << "GPU buffer transfer setup: FAIL\\n"; cleanup(); return false;
+    }
+    VkResult r = vkMapMemory(device, srcMem, 0, bytes, 0, &srcMap);
+    if (r == VK_SUCCESS) r = vkMapMemory(device, dstMem, 0, bytes, 0, &dstMap);
+    if (r != VK_SUCCESS) { out << "GPU buffer transfer map: FAIL (" << resultName(r) << ")\\n"; cleanup(); return false; }
+    auto* input = static_cast<uint32_t*>(srcMap); auto* output = static_cast<uint32_t*>(dstMap);
+    for (uint32_t i = 0; i < N; ++i) { input[i] = (i * 17u) ^ 0x5a5a1234u; output[i] = 0u; }
+    vkUnmapMemory(device, srcMem); srcMap = nullptr;
+    vkUnmapMemory(device, dstMem); dstMap = nullptr;
+    VkCommandPoolCreateInfo pci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO}; pci.queueFamilyIndex = family;
+    r = vkCreateCommandPool(device, &pci, nullptr, &pool);
+    if (r != VK_SUCCESS) { out << "GPU buffer transfer command pool: FAIL\\n"; cleanup(); return false; }
+    VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO}; cai.commandPool = pool; cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; cai.commandBufferCount = 1;
+    r = vkAllocateCommandBuffers(device, &cai, &cmd);
+    if (r != VK_SUCCESS) { out << "GPU buffer transfer command allocation: FAIL\\n"; cleanup(); return false; }
+    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO}; begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    r = vkBeginCommandBuffer(cmd, &begin);
+    if (r != VK_SUCCESS) { out << "GPU buffer transfer command begin: FAIL\\n"; cleanup(); return false; }
+    VkBufferCopy region{}; region.size = bytes; vkCmdCopyBuffer(cmd, src, dst, 1, &region);
+    VkBufferMemoryBarrier barrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+    barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED; barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.buffer = dst; barrier.offset = 0; barrier.size = bytes;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1, &barrier, 0, nullptr);
+    r = vkEndCommandBuffer(cmd);
+    if (r != VK_SUCCESS) { out << "GPU buffer transfer command end: FAIL\\n"; cleanup(); return false; }
+    VkFenceCreateInfo fci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO}; r = vkCreateFence(device, &fci, nullptr, &fence);
+    if (r != VK_SUCCESS) { out << "GPU buffer transfer fence: FAIL\\n"; cleanup(); return false; }
+    VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO}; si.commandBufferCount = 1; si.pCommandBuffers = &cmd;
+    r = vkQueueSubmit(queue, 1, &si, fence);
+    if (r == VK_SUCCESS) r = vkWaitForFences(device, 1, &fence, VK_TRUE, 5000000000ULL);
+    if (r != VK_SUCCESS) { out << "GPU buffer transfer execution: FAIL (" << resultName(r) << ")\\n"; cleanup(); return false; }
+    r = vkMapMemory(device, dstMem, 0, bytes, 0, &dstMap);
+    if (r != VK_SUCCESS) { out << "GPU buffer transfer readback map: FAIL\\n"; cleanup(); return false; }
+    output = static_cast<uint32_t*>(dstMap); ok = true;
+    for (uint32_t i = 0; i < N; ++i) if (output[i] != ((i * 17u) ^ 0x5a5a1234u)) { ok = false; break; }
+    out << "GPU-to-GPU buffer copy + readback verification: " << (ok ? "PASS" : "FAIL") << " (" << bytes << " bytes, 1024 values)\\n";
+    cleanup(); return ok;
+}
+
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_videostudio_engine_MainActivity_nativeVulkanReport(JNIEnv* env, jobject) {
     std::ostringstream out;
@@ -214,11 +291,12 @@ Java_com_videostudio_engine_MainActivity_nativeVulkanReport(JNIEnv* env, jobject
         reportVulkanMemory(physical, out);
         const bool memoryPass = runMemoryAllocationProbe(physical, device, out);
         const bool computePass = runVectorCompute(physical, device, queue, family, out);
-        anyPass = (memoryPass && computePass) || anyPass;
+        const bool transferPass = runBufferTransferProbe(physical, device, queue, family, out);
+        anyPass = (memoryPass && computePass && transferPass) || anyPass;
         vkDeviceWaitIdle(device); vkDestroyDevice(device, nullptr);
     }
     vkDestroyInstance(instance, nullptr);
-    out << "\nRESULT: " << (anyPass ? "COMPUTE_SHADER_AND_READBACK_PASS" : "COMPUTE_SHADER_TEST_FAILED") << "\n";
+    out << "\nRESULT: " << (anyPass ? "VULKAN_MEMORY_COMPUTE_AND_TRANSFER_PASS" : "VULKAN_DIAGNOSTIC_TEST_FAILED") << "\n";
     out << "This small test does not establish that a large video diffusion model will fit or run efficiently.\n";
     return env->NewStringUTF(out.str().c_str());
 }
