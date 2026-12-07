@@ -88,3 +88,37 @@ class BuorinTinyMotion(nn.Module):
 
 # Backwards-compatible alias so existing export and Android tooling keeps working.
 BuoronTinyMotion = BuorinTinyMotion
+
+class BuorinPairFlow(nn.Module):
+    """Estimate backward optical flow from a source/target RGB frame pair.
+
+    This is a motion-estimation research component, not a one-image video
+    generator. Inputs are two RGB tensors in [0, 1], each [B, 3, H, W].
+    Output is normalized backward flow in grid_sample (x, y) order.
+    """
+    def __init__(self, base_channels: int = 16, max_displacement: float = 0.45):
+        super().__init__()
+        c = base_channels
+        self.max_displacement = float(max_displacement)
+        self.enc1 = ConvBlock(6, c)
+        self.enc2 = ConvBlock(c, c * 2, stride=2)
+        self.enc3 = ConvBlock(c * 2, c * 3, stride=2)
+        self.bottleneck = ConvBlock(c * 3, c * 4, stride=2)
+        self.dec3 = ConvBlock(c * 7, c * 3)
+        self.dec2 = ConvBlock(c * 5, c * 2)
+        self.dec1 = ConvBlock(c * 3, c)
+        self.head = nn.Conv2d(c, 2, kernel_size=3, padding=1)
+
+    def forward(self, source: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+        if source.shape != target.shape or source.ndim != 4 or source.shape[1] != 3:
+            raise ValueError("source and target must have matching [B, 3, H, W] shapes")
+        x = torch.cat((source, target), dim=1)
+        e1 = self.enc1(x)
+        e2 = self.enc2(e1)
+        e3 = self.enc3(e2)
+        z = self.bottleneck(e3)
+        d3 = self.dec3(torch.cat((F.interpolate(z, size=e3.shape[-2:], mode="bilinear", align_corners=False), e3), dim=1))
+        d2 = self.dec2(torch.cat((F.interpolate(d3, size=e2.shape[-2:], mode="bilinear", align_corners=False), e2), dim=1))
+        d1 = self.dec1(torch.cat((F.interpolate(d2, size=e1.shape[-2:], mode="bilinear", align_corners=False), e1), dim=1))
+        return torch.tanh(self.head(d1)) * self.max_displacement
+
