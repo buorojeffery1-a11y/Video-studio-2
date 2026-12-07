@@ -23,8 +23,22 @@ jobs:
       - name: Install CPU dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install numpy pillow tensorflow-cpu==2.16.2 tensorflow-datasets==4.9.7
+          python -m pip install numpy pillow tensorflow-cpu==2.16.2 tensorflow-datasets==4.9.7 tensorflow-metadata==1.15.0 protobuf==4.25.3
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Verify TensorFlow and TFDS imports
+        run: |
+          python - <<'PY'
+          import google.protobuf
+          import tensorflow as tf
+          import tensorflow_datasets as tfds
+          import tensorflow_metadata
+          print("TensorFlow:", tf.__version__)
+          print("TFDS:", tfds.__version__)
+          print("Protobuf:", google.protobuf.__version__)
+          print("TFDS load available:", callable(tfds.load))
+          assert callable(tfds.load), "tensorflow_datasets.load did not import"
+          PY
 
       - name: Export bounded MOVi-A sample
         run: |
