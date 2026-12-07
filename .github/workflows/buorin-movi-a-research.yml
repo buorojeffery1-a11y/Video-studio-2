@@ -1,0 +1,79 @@
+name: BUORIN MOVi-A Research Pilot
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prepare-train-evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install CPU dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy pillow tensorflow-cpu==2.16.2 tensorflow-datasets==4.9.7
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Export bounded MOVi-A sample
+        run: |
+          python buoron/scripts/prepare_movi_sample.py \
+            --output-dir ./buorin_movi_a_sample \
+            --size 64 \
+            --train-clips 48 \
+            --validation-clips 8 \
+            --test-clips 8
+
+      - name: Train BUORIN research checkpoint
+        run: |
+          python buoron/scripts/train.py \
+            --data-dir ./buorin_movi_a_sample/train \
+            --output ./buorin_movi_a_research.pt \
+            --size 64 \
+            --steps 1200 \
+            --batch-size 4 \
+            --device cpu
+
+      - name: Evaluate held-out validation clips
+        run: |
+          python buoron/scripts/evaluate.py \
+            --data-dir ./buorin_movi_a_sample/validation \
+            --checkpoint ./buorin_movi_a_research.pt \
+            --output ./evaluation/movi_validation_metrics.json \
+            --size 64 \
+            --device cpu
+
+      - name: Evaluate official validation test clips
+        run: |
+          python buoron/scripts/evaluate.py \
+            --data-dir ./buorin_movi_a_sample/test \
+            --checkpoint ./buorin_movi_a_research.pt \
+            --output ./evaluation/movi_test_metrics.json \
+            --size 64 \
+            --device cpu
+
+      - name: Upload research artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: buorin-movi-a-research-pilot
+          path: |
+            buorin_movi_a_research.pt
+            buorin_movi_a_sample/summary.json
+            buorin_movi_a_sample/train/manifest.jsonl
+            buorin_movi_a_sample/validation/manifest.jsonl
+            buorin_movi_a_sample/test/manifest.jsonl
+            evaluation/movi_validation_metrics.json
+            evaluation/movi_test_metrics.json
+          if-no-files-found: error
+          retention-days: 7
