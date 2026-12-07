@@ -122,3 +122,60 @@ class BuorinPairFlow(nn.Module):
         d1 = self.dec1(torch.cat((F.interpolate(d2, size=e1.shape[-2:], mode="bilinear", align_corners=False), e1), dim=1))
         return torch.tanh(self.head(d1)) * self.max_displacement
 
+
+
+class BuorinTinyMotionCompletion(nn.Module):
+    \"\"\"Experimental motion warp plus learned RGB completion residual.
+
+    Unlike v0.1, this variant can alter pixels using decoder features rather
+    than only sampling existing source pixels. This is an experiment, not a
+    claim of reliable inpainting or realistic video generation.
+    \"\"\"
+    def __init__(self, base_channels: int = 16, max_displacement: float = 0.45,
+                 max_residual: float = 0.25):
+        super().__init__()
+        c = base_channels
+        self.max_displacement = float(max_displacement)
+        self.max_residual = float(max_residual)
+        self.enc1 = ConvBlock(4, c)
+        self.enc2 = ConvBlock(c, c * 2, stride=2)
+        self.enc3 = ConvBlock(c * 2, c * 3, stride=2)
+        self.bottleneck = ConvBlock(c * 3, c * 4, stride=2)
+        self.dec3 = ConvBlock(c * 7, c * 3)
+        self.dec2 = ConvBlock(c * 5, c * 2)
+        self.dec1 = ConvBlock(c * 3, c)
+        self.head = nn.Conv2d(c, 5, kernel_size=3, padding=1)
+
+    def forward(self, image: torch.Tensor, time: torch.Tensor):
+        if time.ndim == 1:
+            time = time[:, None]
+        tmap = time.reshape(time.shape[0], 1, 1, 1).expand(
+            -1, 1, image.shape[-2], image.shape[-1]
+        )
+        x = torch.cat((image, tmap), dim=1)
+        e1 = self.enc1(x)
+        e2 = self.enc2(e1)
+        e3 = self.enc3(e2)
+        z = self.bottleneck(e3)
+        d3 = self.dec3(torch.cat((
+            F.interpolate(z, size=e3.shape[-2:], mode=\"bilinear\", align_corners=False), e3
+        ), dim=1))
+        d2 = self.dec2(torch.cat((
+            F.interpolate(d3, size=e2.shape[-2:], mode=\"bilinear\", align_corners=False), e2
+        ), dim=1))
+        d1 = self.dec1(torch.cat((
+            F.interpolate(d2, size=e1.shape[-2:], mode=\"bilinear\", align_corners=False), e1
+        ), dim=1))
+        raw = self.head(d1)
+        flow = torch.tanh(raw[:, :2]) * self.max_displacement * tmap
+        residual = torch.tanh(raw[:, 2:5]) * self.max_residual * tmap
+        height, width = image.shape[-2:]
+        ys = torch.linspace(-1.0, 1.0, height, device=image.device, dtype=image.dtype)
+        xs = torch.linspace(-1.0, 1.0, width, device=image.device, dtype=image.dtype)
+        yy, xx = torch.meshgrid(ys, xs, indexing=\"ij\")
+        base_grid = torch.stack((xx, yy), dim=-1).unsqueeze(0).expand(image.shape[0], -1, -1, -1)
+        sample_grid = base_grid + flow.permute(0, 2, 3, 1)
+        warped = F.grid_sample(image, sample_grid, mode=\"bilinear\",
+                               padding_mode=\"border\", align_corners=True)
+        frame = (warped + residual).clamp(0.0, 1.0)
+        return frame, flow, residual
