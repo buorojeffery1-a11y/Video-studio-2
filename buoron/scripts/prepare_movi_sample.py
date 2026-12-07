@@ -94,20 +94,49 @@ def export_split(dataset, output: Path, split_name: str, limit: int, size: int):
             }
             handle.write(json.dumps(to_jsonable(record), ensure_ascii=False) + "\n")
 
-            # Preserve dense ground-truth maps at the exported resolution.
-            # Raw source values are retained; no fabricated labels are generated.
+            # Decode MOVi uint16 maps using each clip's documented metadata ranges.
+            # Flow channels are (delta_row, delta_column) in source-image pixels.
             dense = {}
-            for key in ("segmentations", "depth", "forward_flow", "backward_flow"):
-                if key in sample:
-                    arr = np.asarray(sample[key])
-                    if key == "segmentations":
-                        resized = []
-                        for frame in arr:
-                            im = Image.fromarray(np.squeeze(frame).astype(np.uint8))
-                            resized.append(np.asarray(im.resize((size, size), Image.Resampling.NEAREST)))
-                        dense[key] = np.stack(resized).astype(np.uint8)
-                    else:
-                        dense[key] = arr.astype(np.float16)
+            source_h, source_w = int(video.shape[1]), int(video.shape[2])
+            scale_y, scale_x = size / source_h, size / source_w
+
+            def resize_float_map(frame, resample=Image.Resampling.BILINEAR):
+                frame = np.asarray(frame, dtype=np.float32)
+                if frame.ndim == 3 and frame.shape[-1] == 1:
+                    frame = frame[..., 0]
+                image = Image.fromarray(frame, mode="F")
+                return np.asarray(image.resize((size, size), resample), dtype=np.float32)
+
+            if "segmentations" in sample:
+                resized_masks = []
+                for frame in np.asarray(sample["segmentations"]):
+                    mask = np.squeeze(frame).astype(np.uint8)
+                    resized_masks.append(np.asarray(
+                        Image.fromarray(mask).resize((size, size), Image.Resampling.NEAREST),
+                        dtype=np.uint8,
+                    ))
+                dense["segmentations"] = np.stack(resized_masks)
+
+            depth_range = np.asarray(metadata.get("depth_range", [0.0, 1.0]), dtype=np.float32).reshape(-1)
+            if "depth" in sample and depth_range.size >= 2:
+                encoded_depth = np.asarray(sample["depth"], dtype=np.float32)
+                decoded_depth = encoded_depth / 65535.0 * (depth_range[1] - depth_range[0]) + depth_range[0]
+                dense["depth"] = np.stack([resize_float_map(frame) for frame in decoded_depth]).astype(np.float32)
+
+            for flow_key in ("forward_flow", "backward_flow"):
+                range_key = f"{flow_key}_range"
+                flow_range = np.asarray(metadata.get(range_key, []), dtype=np.float32).reshape(-1)
+                if flow_key in sample and flow_range.size >= 2:
+                    encoded_flow = np.asarray(sample[flow_key], dtype=np.float32)
+                    decoded_flow = encoded_flow / 65535.0 * (flow_range[1] - flow_range[0]) + flow_range[0]
+                    resized_flow = []
+                    for frame in decoded_flow:
+                        # MOVi channel order is row displacement, then column displacement.
+                        row = resize_float_map(frame[..., 0]) * scale_y
+                        col = resize_float_map(frame[..., 1]) * scale_x
+                        resized_flow.append(np.stack([row, col], axis=-1))
+                    dense[flow_key] = np.stack(resized_flow).astype(np.float32)
+
             if dense:
                 np.savez_compressed(output / f"{clip_name}_annotations.npz", **dense)
             exported += 1
@@ -176,7 +205,9 @@ def main():
         "notes": [
             "Validation clips are held out from the selected training split.",
             "Test clips come from the official TFDS validation split.",
-            "Dense annotations are preserved where present; current baseline trainer uses RGB frames only.",
+            "MOVi uint16 depth and optical-flow maps are decoded with per-clip metadata ranges.",
+            "Flow is resized with vector magnitudes scaled into exported-image pixel units.",
+            "Segmentation masks use nearest-neighbor resizing; depth/flow use bilinear resizing.",
             "Do not use this checkpoint commercially until all dataset and asset licences are reviewed."
         ],
     }
