@@ -44,6 +44,13 @@ class StoryContinuityTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             board.validate()
 
+    def test_storyboard_to_dict_round_trip(self):
+        original = self.make_board()
+        restored = Storyboard.from_dict(original.to_dict())
+        self.assertEqual(restored.title, original.title)
+        self.assertEqual(restored.characters["maya"].appearance, original.characters["maya"].appearance)
+        self.assertEqual(restored.scenes[1].prop_changes, original.scenes[1].prop_changes)
+
 
 if __name__ == "__main__":
     unittest.main()
