@@ -1,7 +1,12 @@
-name: BUORIN Completion-Head Experiment
+name: BUORIN Completion Model and Android CPU Test
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - 'buoron/**'
+      - 'engine/android/buoron/**'
+      - '.github/workflows/buoron-completion-experiment.yml'
 
 permissions:
   contents: read
@@ -9,7 +14,7 @@ permissions:
 jobs:
   train-completion:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
     env:
       OMP_NUM_THREADS: "2"
       MKL_NUM_THREADS: "2"
@@ -69,10 +74,36 @@ jobs:
             --checkpoint ./buoron_tinymotion_completion.pt \
             --output ./buoron_completion_preview.gif \
             --size 64 --device cpu
+      - name: Package completion ONNX into Android test app
+        run: |
+          mkdir -p engine/android/buoron/src/main/assets
+          cp buoron_tinymotion_completion.onnx \
+            engine/android/buoron/src/main/assets/buoron_tinymotion_completion.onnx
+          test -s engine/android/buoron/src/main/assets/buoron_tinymotion_completion.onnx
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build Android completion-model test APK
+        run: gradle -p engine/android :buoron:assembleDebug
+      - name: Upload Android test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: buorin-completion-android-test
+          path: engine/android/buoron/build/outputs/apk/debug/buoron-debug.apk
+          if-no-files-found: error
+          retention-days: 7
       - name: Upload completion experiment artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: buoron-completion-head-v0-1
+          name: buoron-completion-head-v0-2
           path: |
             buoron_tinymotion_completion.pt
             buoron_tinymotion_completion.onnx
