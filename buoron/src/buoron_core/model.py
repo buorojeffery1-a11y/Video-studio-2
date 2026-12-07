@@ -1,11 +1,9 @@
-"""Small first-stage BUORON model.
+"""BUORIN TinyMotion: compact image-space motion-warping baseline.
 
-This is a research baseline, not a complete generative video model. It predicts
-an image-space motion field and visibility mask, then warps the source frame.
-It cannot invent hidden regions or new objects; later BUORON versions must add
-learned latent synthesis and temporal consistency for those capabilities.
+This is an early research model, not a complete generative video model.
+It predicts a bounded flow field and visibility mask, then warps the
+source frame. It cannot synthesize unseen content.
 """
-
 from __future__ import annotations
 
 import torch
@@ -27,18 +25,18 @@ class ConvBlock(nn.Module):
         return self.layers(x)
 
 
-class BuoronTinyMotion(nn.Module):
-    """Predict a bounded optical-flow-like warp from one image and a time value.
+class BuorinTinyMotion(nn.Module):
+    """Predict a flow warp from one RGB image and normalized time.
 
     Inputs:
       image: [B, 3, H, W], RGB float in [0, 1]
-      time:  [B, 1] or [B], normalized frame time in [0, 1]
-
-    Returns a tuple: generated_frame [B,3,H,W], flow [B,2,H,W],
-    visibility [B,1,H,W]. Flow is measured in normalized grid coordinates.
+      time: [B, 1] or [B], normalized time in [0, 1]
+    Returns:
+      generated_frame [B, 3, H, W], flow [B, 2, H, W],
+      visibility [B, 1, H, W].
     """
 
-    def __init__(self, base_channels: int = 16, max_displacement: float = 0.20):
+    def __init__(self, base_channels: int = 16, max_displacement: float = 0.45):
         super().__init__()
         c = base_channels
         self.max_displacement = float(max_displacement)
@@ -62,11 +60,17 @@ class BuoronTinyMotion(nn.Module):
         e2 = self.enc2(e1)
         e3 = self.enc3(e2)
         z = self.bottleneck(e3)
-        d3 = self.dec3(torch.cat((F.interpolate(z, size=e3.shape[-2:], mode="bilinear", align_corners=False), e3), dim=1))
-        d2 = self.dec2(torch.cat((F.interpolate(d3, size=e2.shape[-2:], mode="bilinear", align_corners=False), e2), dim=1))
-        d1 = self.dec1(torch.cat((F.interpolate(d2, size=e1.shape[-2:], mode="bilinear", align_corners=False), e1), dim=1))
+        d3 = self.dec3(torch.cat((
+            F.interpolate(z, size=e3.shape[-2:], mode="bilinear", align_corners=False), e3
+        ), dim=1))
+        d2 = self.dec2(torch.cat((
+            F.interpolate(d3, size=e2.shape[-2:], mode="bilinear", align_corners=False), e2
+        ), dim=1))
+        d1 = self.dec1(torch.cat((
+            F.interpolate(d2, size=e1.shape[-2:], mode="bilinear", align_corners=False), e1
+        ), dim=1))
         raw = self.head(d1)
-        flow = torch.tanh(raw[:, :2]) * self.max_displacement * time.reshape(-1, 1, 1, 1)
+        flow = torch.tanh(raw[:, :2]) * self.max_displacement * tmap
         visibility = torch.sigmoid(raw[:, 2:3])
 
         height, width = image.shape[-2:]
@@ -75,6 +79,12 @@ class BuoronTinyMotion(nn.Module):
         yy, xx = torch.meshgrid(ys, xs, indexing="ij")
         base_grid = torch.stack((xx, yy), dim=-1).unsqueeze(0).expand(image.shape[0], -1, -1, -1)
         sample_grid = base_grid + flow.permute(0, 2, 3, 1)
-        warped = F.grid_sample(image, sample_grid, mode="bilinear", padding_mode="border", align_corners=True)
+        warped = F.grid_sample(
+            image, sample_grid, mode="bilinear", padding_mode="border", align_corners=True
+        )
         frame = warped * visibility + image * (1.0 - visibility)
         return frame, flow, visibility
+
+
+# Backwards-compatible alias so existing export and Android tooling keeps working.
+BuoronTinyMotion = BuorinTinyMotion

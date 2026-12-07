@@ -1,4 +1,4 @@
-name: BUORON Held-Out Motion Evaluation
+name: BUORIN Held-Out Motion Evaluation
 
 on:
   workflow_dispatch:
@@ -28,40 +28,40 @@ jobs:
 
       - name: Generate deterministic synthetic dataset
         run: |
-          python buoron/scripts/generate_synthetic_motion_dataset.py --output-dir ./buoron_synthetic_data
+          python buoron/scripts/generate_synthetic_motion_dataset.py --output-dir ./buorin_synthetic_data
 
-      - name: Reproduce baseline training checkpoint
+      - name: Train BUORIN TinyMotion v0.2
         run: |
           python buoron/scripts/train.py \
-            --data-dir ./buoron_synthetic_data/train \
-            --output ./buoron_tiny_motion_synthetic.pt \
+            --data-dir ./buorin_synthetic_data/train \
+            --output ./buorin_tiny_motion_synthetic.pt \
             --size 64 \
-            --steps 100 \
+            --steps 1200 \
             --batch-size 4 \
             --device cpu
 
-      - name: Evaluate on validation split
+      - name: Evaluate validation split
         run: |
           python buoron/scripts/evaluate.py \
-            --data-dir ./buoron_synthetic_data/validation \
-            --checkpoint ./buoron_tiny_motion_synthetic.pt \
+            --data-dir ./buorin_synthetic_data/validation \
+            --checkpoint ./buorin_tiny_motion_synthetic.pt \
             --output ./evaluation/validation_metrics.json \
             --size 64 --device cpu
 
-      - name: Evaluate on untouched test split
+      - name: Evaluate untouched test split
         run: |
           python buoron/scripts/evaluate.py \
-            --data-dir ./buoron_synthetic_data/test \
-            --checkpoint ./buoron_tiny_motion_synthetic.pt \
+            --data-dir ./buorin_synthetic_data/test \
+            --checkpoint ./buorin_tiny_motion_synthetic.pt \
             --output ./evaluation/test_metrics.json \
             --size 64 --device cpu
 
       - name: Upload checkpoint and evaluation reports
         uses: actions/upload-artifact@v4
         with:
-          name: buoron-held-out-evaluation-v0-1
+          name: buorin-held-out-evaluation-v0-2
           path: |
-            buoron_tiny_motion_synthetic.pt
+            buorin_tiny_motion_synthetic.pt
             evaluation/validation_metrics.json
             evaluation/test_metrics.json
           if-no-files-found: error
