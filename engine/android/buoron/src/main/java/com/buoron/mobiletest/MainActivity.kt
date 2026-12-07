@@ -36,18 +36,18 @@ class MainActivity : Activity() {
             setTypeface(null, android.graphics.Typeface.BOLD)
         })
         page.addView(TextView(this).apply {
-            text = "On-device model speed test"
+            text = "Completion model on-device test"
             textSize = 18f
             setTextColor(Color.rgb(35, 45, 43))
             setPadding(0, 8, 0, 18)
         })
         page.addView(TextView(this).apply {
-            text = "This test loads the BUORIN ONNX model and benchmarks local 64 × 64 CPU inference using 1, 2 and 4 CPU threads. It runs warm-up passes, then measures repeated runs. No internet connection is used and it does not generate a finished video."
+            text = "This test loads the trained BUORIN completion-head ONNX model and runs local 64 × 64 CPU inference at time fractions 0.0, 0.25, 0.5 and 1.0. It does not generate a finished video. No internet connection is used."
             textSize = 15f
             setTextColor(Color.DKGRAY)
         })
         runButton = Button(this).apply {
-            text = "Run BUORIN phone benchmark"
+            text = "Run completion model test"
             isAllCaps = false
             setOnClickListener { runPhoneTest() }
         }
@@ -55,7 +55,7 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = 28 })
         status = TextView(this).apply {
-            text = "Ready. Press the button to benchmark BUORIN on this phone."
+            text = "Ready. Press the button to test the completion model on this phone."
             textSize = 15f
             setTextColor(Color.rgb(35, 45, 43))
             setPadding(0, 22, 0, 0)
@@ -66,58 +66,56 @@ class MainActivity : Activity() {
 
     private fun runPhoneTest() {
         runButton.isEnabled = false
-        status.text = "Loading BUORIN and measuring CPU inference. Keep the app open…"
+        status.text = "Loading the trained completion model and running CPU inference. Keep the app open…"
         worker.execute {
             val resultText = try {
-                val modelBytes = assets.open("buoron_tiny_motion.onnx").use { it.readBytes() }
+                val modelBytes = assets.open("buoron_tinymotion_completion.onnx").use { it.readBytes() }
                 val env = OrtEnvironment.getEnvironment()
                 val image = FloatArray(3 * 64 * 64) { 0.0f }
-                val time = floatArrayOf(0.5f)
-                OnnxTensor.createTensor(
-                    env, FloatBuffer.wrap(image), longArrayOf(1, 3, 64, 64)
-                ).use { imageTensor ->
-                    OnnxTensor.createTensor(
-                        env, FloatBuffer.wrap(time), longArrayOf(1, 1)
-                    ).use { timeTensor ->
-                        val inputs = mapOf(
-                            "source_image" to imageTensor,
-                            "time_fraction" to timeTensor
-                        )
-                        val reports = mutableListOf<String>()
-                        for (threadCount in listOf(1, 2, 4)) {
-                            val options = OrtSession.SessionOptions()
-                            try {
-                                options.setIntraOpNumThreads(threadCount)
-                                options.setInterOpNumThreads(1)
-                                env.createSession(modelBytes, options).use { session ->
-                                    repeat(2) { session.run(inputs).use { } }
-                                    val samples = LongArray(10)
-                                    var outputShape = ""
-                                    repeat(samples.size) { index ->
-                                        val start = System.nanoTime()
-                                        session.run(inputs).use { outputs ->
-                                            val output = outputs[0] as OnnxTensor
-                                            outputShape = output.info.shape.joinToString(" × ")
-                                        }
-                                        samples[index] = System.nanoTime() - start
+                // A small deterministic test pattern ensures the model receives non-constant input.
+                for (y in 0 until 64) for (x in 0 until 64) {
+                    val i = y * 64 + x
+                    image[i] = x / 63.0f
+                    image[4096 + i] = y / 63.0f
+                    image[8192 + i] = ((x + y) % 64) / 63.0f
+                }
+                val reports = mutableListOf<String>()
+                val times = listOf(0.0f, 0.25f, 0.5f, 1.0f)
+                val options = OrtSession.SessionOptions()
+                options.setIntraOpNumThreads(2)
+                options.setInterOpNumThreads(1)
+                env.createSession(modelBytes, options).use { session ->
+                    for (time in times) {
+                        OnnxTensor.createTensor(
+                            env, FloatBuffer.wrap(image), longArrayOf(1, 3, 64, 64)
+                        ).use { imageTensor ->
+                            OnnxTensor.createTensor(
+                                env, FloatBuffer.wrap(floatArrayOf(time)), longArrayOf(1, 1)
+                            ).use { timeTensor ->
+                                val inputs = mapOf(
+                                    "source_image" to imageTensor,
+                                    "time_fraction" to timeTensor
+                                )
+                                val start = System.nanoTime()
+                                session.run(inputs).use { outputs ->
+                                    val elapsedMs = (System.nanoTime() - start) / 1_000_000.0
+                                    val output = outputs[0].value as Array<Array<Array<FloatArray>>>
+                                    val shape = "1 × ${output[0].size} × ${output[0][0].size} × ${output[0][0][0].size}"
+                                    val finite = output[0].all { channel ->
+                                        channel.all { row -> row.all { it.isFinite() } }
                                     }
-                                    val sortedMs = samples.map { it / 1_000_000.0 }.sorted()
-                                    val median = (sortedMs[4] + sortedMs[5]) / 2.0
-                                    val p95 = sortedMs[ceil(sortedMs.size * 0.95).toInt() - 1]
+                                    if (!finite) error("Model returned non-finite values at t=$time")
                                     reports.add(
-                                        "${threadCount} thread(s): median ${String.format(Locale.US, "%.2f", median)} ms, p95 ${String.format(Locale.US, "%.2f", p95)} ms"
+                                        "t=${String.format(Locale.US, "%.2f", time)}: " +
+                                            "${String.format(Locale.US, "%.1f", elapsedMs)} ms, output $shape"
                                     )
-                                    if (threadCount == 1) {
-                                        reports.add("Output tensor: $outputShape")
-                                    }
                                 }
-                            } finally {
-                                options.close()
                             }
                         }
-                        "BENCHMARK COMPLETE ✓\n\n${reports.joinToString("\n")}\n\n10 measured runs per setting after 2 warm-ups. Compare medians: lower is faster. Results are specific to this phone and current thermal/battery conditions.\n\nRuntime: ONNX Runtime CPU\nInput: 64 × 64 RGB"
                     }
                 }
+                options.close()
+                "COMPLETION MODEL TEST PASSED ✓\n\n${reports.joinToString("\n")}\n\nModel loaded locally from the app assets. All four outputs were finite."
             } catch (error: Throwable) {
                 "TEST FAILED\n\n${error.javaClass.simpleName}: ${error.message ?: "No details available"}"
             }
