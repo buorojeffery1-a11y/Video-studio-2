@@ -11,6 +11,49 @@
 
 static std::string resultName(VkResult r) { return std::to_string(static_cast<int>(r)); }
 
+static bool runMemoryAllocationProbe(VkPhysicalDevice physical, VkDevice device, std::ostream& out) {
+    constexpr VkDeviceSize testBytes = 1024 * 1024;
+    VkBuffer buffer = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    VkBufferCreateInfo bufferInfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bufferInfo.size = testBytes;
+    bufferInfo.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    VkResult r = vkCreateBuffer(device, &bufferInfo, nullptr, &buffer);
+    if (r != VK_SUCCESS) {
+        out << "1 MiB GPU buffer creation: FAIL (" << resultName(r) << ")\n";
+        return false;
+    }
+    VkMemoryRequirements requirements{};
+    vkGetBufferMemoryRequirements(device, buffer, &requirements);
+    VkPhysicalDeviceMemoryProperties properties{};
+    vkGetPhysicalDeviceMemoryProperties(physical, &properties);
+    uint32_t typeIndex = UINT32_MAX;
+    for (uint32_t i = 0; i < properties.memoryTypeCount; ++i) {
+        if ((requirements.memoryTypeBits & (1u << i)) &&
+            (properties.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) {
+            typeIndex = i;
+            break;
+        }
+    }
+    if (typeIndex == UINT32_MAX) {
+        out << "1 MiB device-local memory type: NOT AVAILABLE\n";
+        vkDestroyBuffer(device, buffer, nullptr);
+        return false;
+    }
+    VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    allocation.allocationSize = requirements.size;
+    allocation.memoryTypeIndex = typeIndex;
+    r = vkAllocateMemory(device, &allocation, nullptr, &memory);
+    if (r == VK_SUCCESS) r = vkBindBufferMemory(device, buffer, memory, 0);
+    const bool passed = (r == VK_SUCCESS);
+    out << "1 MiB Vulkan buffer allocation + bind: "
+        << (passed ? "PASS" : "FAIL") << " (" << testBytes << " bytes requested)\n";
+    if (memory) vkFreeMemory(device, memory, nullptr);
+    vkDestroyBuffer(device, buffer, nullptr);
+    return passed;
+}
+
 static bool runVectorCompute(VkPhysicalDevice physical, VkDevice device, VkQueue queue, uint32_t family, std::ostringstream& out) {
     constexpr uint32_t N = 4096;
     constexpr VkDeviceSize bytes = N * sizeof(uint32_t);
@@ -153,7 +196,7 @@ Java_com_videostudio_engine_MainActivity_nativeVulkanReport(JNIEnv* env, jobject
         VkDevice device = VK_NULL_HANDLE; r = vkCreateDevice(physical, &dci, nullptr, &device);
         if (r != VK_SUCCESS) { out << "Logical device: FAIL (" << resultName(r) << ")\n"; continue; }
         VkQueue queue = VK_NULL_HANDLE; vkGetDeviceQueue(device, family, 0, &queue);
-        anyPass = runVectorCompute(physical, device, queue, family, out) || anyPass;
+        const bool memoryPass = runMemoryAllocationProbe(physical, device, out);\n        const bool computePass = runVectorCompute(physical, device, queue, family, out);\n        anyPass = (memoryPass && computePass) || anyPass;
         vkDeviceWaitIdle(device); vkDestroyDevice(device, nullptr);
     }
     vkDestroyInstance(instance, nullptr);
