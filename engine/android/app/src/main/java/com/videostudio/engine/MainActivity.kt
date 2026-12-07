@@ -24,6 +24,39 @@ class MainActivity : Activity() {
         "VULKAN NATIVE PROBE\nCould not load or run native probe: ${error.javaClass.simpleName}: ${error.message ?: "no details"}"
     }
 
+    private fun runMicroInference(): String = try {
+        val tokens = assets.open("micro_model.txt").bufferedReader().use { it.readText() }
+            .trim().split(Regex("\\s+")).map { it.toFloat() }
+        var p = 0
+        val inputSize = tokens[p++].toInt()
+        val hiddenSize = tokens[p++].toInt()
+        val outputSize = tokens[p++].toInt()
+        require(inputSize == 4 && hiddenSize == 4 && outputSize == 2) { "Unexpected model shape" }
+        val expectedCount = 3 + inputSize * hiddenSize + hiddenSize + outputSize * hiddenSize + outputSize
+        require(tokens.size == expectedCount) { "Weight file length mismatch" }
+        val w1 = tokens.subList(p, p + inputSize * hiddenSize).also { p += inputSize * hiddenSize }
+        val b1 = tokens.subList(p, p + hiddenSize).also { p += hiddenSize }
+        val w2 = tokens.subList(p, p + outputSize * hiddenSize).also { p += outputSize * hiddenSize }
+        val b2 = tokens.subList(p, p + outputSize)
+        val input = floatArrayOf(0.2f, -0.4f, 0.6f, 0.8f)
+        val started = System.nanoTime()
+        val hidden = FloatArray(hiddenSize) { h ->
+            var sum = b1[h]
+            for (i in 0 until inputSize) sum += input[i] * w1[h * inputSize + i]
+            maxOf(0f, sum)
+        }
+        val output = FloatArray(outputSize) { o ->
+            var sum = b2[o]
+            for (h in 0 until hiddenSize) sum += hidden[h] * w2[o * hiddenSize + h]
+            sum
+        }
+        val elapsedMs = (System.nanoTime() - started) / 1_000_000.0
+        val passed = kotlin.math.abs(output[0] - 8.3f) < 0.0001f && kotlin.math.abs(output[1] - 9.8f) < 0.0001f
+        "TINY MODEL CPU INFERENCE: ${if (passed) "PASS" else "FAIL"}\nModel weights loaded from app asset: ${tokens.size} values\nNetwork: 4 -> 4 (ReLU) -> 2\nOutput: ${output[0]}, ${output[1]}\nExpected: 8.3, 9.8\nForward-pass time: ${String.format(Locale.US, "%.3f", elapsedMs)} ms"
+    } catch (error: Throwable) {
+        "TINY MODEL CPU INFERENCE: FAIL\n${error.javaClass.simpleName}: ${error.message ?: "no details"}"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val scroll = ScrollView(this)
@@ -132,6 +165,8 @@ class MainActivity : Activity() {
         setContentView(scroll)
 
         Thread {
+            val inference = runMicroInference()
+            runOnUiThread { details.append("\n\n$inference") }
             val result = runVulkanProbe()
             runOnUiThread { details.append("\n\n$result") }
         }.start()
