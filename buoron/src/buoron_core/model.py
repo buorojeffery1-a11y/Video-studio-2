@@ -125,12 +125,12 @@ class BuorinPairFlow(nn.Module):
 
 
 class BuorinTinyMotionCompletion(nn.Module):
-    \"\"\"Experimental motion warp plus learned RGB completion residual.
+    """Experimental motion warp plus learned RGB completion residual.
 
     Unlike v0.1, this variant can alter pixels using decoder features rather
     than only sampling existing source pixels. This is an experiment, not a
     claim of reliable inpainting or realistic video generation.
-    \"\"\"
+    """
     def __init__(self, base_channels: int = 16, max_displacement: float = 0.45,
                  max_residual: float = 0.25):
         super().__init__()
@@ -158,13 +158,13 @@ class BuorinTinyMotionCompletion(nn.Module):
         e3 = self.enc3(e2)
         z = self.bottleneck(e3)
         d3 = self.dec3(torch.cat((
-            F.interpolate(z, size=e3.shape[-2:], mode=\"bilinear\", align_corners=False), e3
+            F.interpolate(z, size=e3.shape[-2:], mode="bilinear", align_corners=False), e3
         ), dim=1))
         d2 = self.dec2(torch.cat((
-            F.interpolate(d3, size=e2.shape[-2:], mode=\"bilinear\", align_corners=False), e2
+            F.interpolate(d3, size=e2.shape[-2:], mode="bilinear", align_corners=False), e2
         ), dim=1))
         d1 = self.dec1(torch.cat((
-            F.interpolate(d2, size=e1.shape[-2:], mode=\"bilinear\", align_corners=False), e1
+            F.interpolate(d2, size=e1.shape[-2:], mode="bilinear", align_corners=False), e1
         ), dim=1))
         raw = self.head(d1)
         flow = torch.tanh(raw[:, :2]) * self.max_displacement * tmap
@@ -172,10 +172,10 @@ class BuorinTinyMotionCompletion(nn.Module):
         height, width = image.shape[-2:]
         ys = torch.linspace(-1.0, 1.0, height, device=image.device, dtype=image.dtype)
         xs = torch.linspace(-1.0, 1.0, width, device=image.device, dtype=image.dtype)
-        yy, xx = torch.meshgrid(ys, xs, indexing=\"ij\")
+        yy, xx = torch.meshgrid(ys, xs, indexing="ij")
         base_grid = torch.stack((xx, yy), dim=-1).unsqueeze(0).expand(image.shape[0], -1, -1, -1)
         sample_grid = base_grid + flow.permute(0, 2, 3, 1)
-        warped = F.grid_sample(image, sample_grid, mode=\"bilinear\",
-                               padding_mode=\"border\", align_corners=True)
+        warped = F.grid_sample(image, sample_grid, mode="bilinear",
+                               padding_mode="border", align_corners=True)
         frame = (warped + residual).clamp(0.0, 1.0)
         return frame, flow, residual
