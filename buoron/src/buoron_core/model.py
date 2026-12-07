@@ -11,6 +11,37 @@ from torch import nn
 from torch.nn import functional as F
 
 
+def _bilinear_sample_border(image: torch.Tensor, grid: torch.Tensor) -> torch.Tensor:
+    """Bilinear sampler matching grid_sample(align_corners=True, padding_mode='border').
+
+    Uses gather + arithmetic instead of ONNX GridSample so mobile CPU runtimes
+    without a GridSample kernel can execute the completion model.
+    """
+    batch, channels, height, width = image.shape
+    x = ((grid[..., 0] + 1.0) * (width - 1) * 0.5).clamp(0.0, float(width - 1))
+    y = ((grid[..., 1] + 1.0) * (height - 1) * 0.5).clamp(0.0, float(height - 1))
+    x0 = torch.floor(x).to(torch.long)
+    y0 = torch.floor(y).to(torch.long)
+    x1 = torch.clamp(x0 + 1, max=width - 1)
+    y1 = torch.clamp(y0 + 1, max=height - 1)
+    wx = (x - x0.to(x.dtype)).unsqueeze(1)
+    wy = (y - y0.to(y.dtype)).unsqueeze(1)
+    flat = image.reshape(batch, channels, height * width)
+
+    def pick(ix: torch.Tensor, iy: torch.Tensor) -> torch.Tensor:
+        index = (iy * width + ix).reshape(batch, 1, height * width)
+        index = index.expand(batch, channels, height * width)
+        return torch.gather(flat, 2, index).reshape(batch, channels, height, width)
+
+    top_left = pick(x0, y0)
+    top_right = pick(x1, y0)
+    bottom_left = pick(x0, y1)
+    bottom_right = pick(x1, y1)
+    top = top_left * (1.0 - wx) + top_right * wx
+    bottom = bottom_left * (1.0 - wx) + bottom_right * wx
+    return top * (1.0 - wy) + bottom * wy
+
+
 class ConvBlock(nn.Module):
     def __init__(self, in_channels: int, out_channels: int, stride: int = 1):
         super().__init__()
@@ -175,8 +206,7 @@ class BuorinTinyMotionCompletion(nn.Module):
         yy, xx = torch.meshgrid(ys, xs, indexing="ij")
         base_grid = torch.stack((xx, yy), dim=-1).unsqueeze(0).expand(image.shape[0], -1, -1, -1)
         sample_grid = base_grid + flow.permute(0, 2, 3, 1)
-        warped = F.grid_sample(image, sample_grid, mode="bilinear",
-                               padding_mode="border", align_corners=True)
+        warped = _bilinear_sample_border(image, sample_grid)
         frame = (warped + residual).clamp(0.0, 1.0)
         # grid_sample can introduce tiny floating-point differences even for
         # an identity grid. Guarantee exact identity when the requested time
