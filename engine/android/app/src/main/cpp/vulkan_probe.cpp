@@ -11,6 +11,21 @@
 
 static std::string resultName(VkResult r) { return std::to_string(static_cast<int>(r)); }
 
+static void reportVulkanMemory(VkPhysicalDevice physical, std::ostream& out) {
+    VkPhysicalDeviceMemoryProperties mp{};
+    vkGetPhysicalDeviceMemoryProperties(physical, &mp);
+    out << "Vulkan memory heaps: " << mp.memoryHeapCount << "\n";
+    for (uint32_t i = 0; i < mp.memoryHeapCount; ++i) {
+        const auto& h = mp.memoryHeaps[i];
+        out << "Heap " << i << ": " << (h.size / (1024 * 1024)) << " MiB, flags=" << h.flags << "\n";
+    }
+    out << "Vulkan memory types: " << mp.memoryTypeCount << "\n";
+    for (uint32_t i = 0; i < mp.memoryTypeCount; ++i) {
+        const auto& t = mp.memoryTypes[i];
+        out << "Type " << i << ": heap=" << t.heapIndex << ", flags=" << t.propertyFlags << "\n";
+    }
+}
+
 static bool runMemoryAllocationProbe(VkPhysicalDevice physical, VkDevice device, std::ostream& out) {
     constexpr VkDeviceSize testBytes = 1024 * 1024;
     VkBuffer buffer = VK_NULL_HANDLE;
@@ -196,6 +211,7 @@ Java_com_videostudio_engine_MainActivity_nativeVulkanReport(JNIEnv* env, jobject
         VkDevice device = VK_NULL_HANDLE; r = vkCreateDevice(physical, &dci, nullptr, &device);
         if (r != VK_SUCCESS) { out << "Logical device: FAIL (" << resultName(r) << ")\n"; continue; }
         VkQueue queue = VK_NULL_HANDLE; vkGetDeviceQueue(device, family, 0, &queue);
+        reportVulkanMemory(physical, out);
         const bool memoryPass = runMemoryAllocationProbe(physical, device, out);
         const bool computePass = runVectorCompute(physical, device, queue, family, out);
         anyPass = (memoryPass && computePass) || anyPass;
