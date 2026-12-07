@@ -36,7 +36,7 @@ jobs:
             --data-dir ./buoron_synthetic_data/train \
             --output ./buoron_tiny_motion_synthetic.pt \
             --size 64 \
-            --steps 100 \
+            --steps 1500 \
             --batch-size 4 \
             --device cpu
 
