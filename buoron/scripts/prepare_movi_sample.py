@@ -30,6 +30,23 @@ def as_list(value):
     return value
 
 
+def to_jsonable(value):
+    """Recursively convert TensorFlow/NumPy values into JSON-safe Python values."""
+    if hasattr(value, "numpy"):
+        value = value.numpy()
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, dict):
+        return {str(key): to_jsonable(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [to_jsonable(item) for item in value]
+    if isinstance(value, (bytes, bytearray)):
+        return value.decode("utf-8", errors="replace")
+    return value
+
+
 def resize_rgb(frame: np.ndarray, size: int) -> Image.Image:
     return Image.fromarray(frame.astype(np.uint8), mode="RGB").resize(
         (size, size), Image.Resampling.BILINEAR
@@ -75,7 +92,7 @@ def export_split(dataset, output: Path, split_name: str, limit: int, size: int):
                 },
                 "rights_status": "research_pilot_review_required",
             }
-            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+            handle.write(json.dumps(to_jsonable(record), ensure_ascii=False) + "\n")
 
             # Preserve dense ground-truth maps at the exported resolution.
             # Raw source values are retained; no fabricated labels are generated.
