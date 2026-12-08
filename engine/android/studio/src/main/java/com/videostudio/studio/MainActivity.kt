@@ -3,7 +3,9 @@ package com.videostudio.studio
 import android.app.Activity
 import android.content.Intent
 import android.database.Cursor
+import android.graphics.Bitmap
 import android.graphics.Color
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -11,6 +13,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.MediaController
 import android.widget.ScrollView
@@ -24,6 +27,10 @@ class MainActivity : Activity() {
     private lateinit var selectedMedia: TextView
     private lateinit var videoPreview: VideoView
     private lateinit var previewHint: TextView
+    private lateinit var modelStatus: TextView
+    private lateinit var modelResult: ImageView
+    private lateinit var modelButton: Button
+    private var selectedVideoUri: Uri? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -75,13 +82,33 @@ class MainActivity : Activity() {
         }
         mediaCard.addView(videoPreview)
         page.addView(mediaCard, ViewGroup.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
-        page.addView(space(26))
+        page.addView(space(24))
 
+        page.addView(label("ON-DEVICE AI EXPERIMENT", 12f, teal, true))
+        page.addView(space(8))
+        page.addView(label("Test the experimental completion model on one frame from your selected video. This is a research preview, not a finished video effect. Your original video is not changed.", 14f, Color.DKGRAY, false))
+        page.addView(space(10))
+        modelButton = actionButton("Run local frame test") { runCompletionTest() }
+        page.addView(modelButton)
+        page.addView(space(8))
+        modelStatus = label("Select a video first. Processing runs locally on this phone.", 13f, Color.DKGRAY, false)
+        page.addView(modelStatus)
+        page.addView(space(8))
+        modelResult = ImageView(this).apply {
+            visibility = View.GONE
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(220)
+            )
+        }
+        page.addView(modelResult)
+
+        page.addView(space(26))
         page.addView(label("BUILT FOR YOUR PHONE", 12f, teal, true))
         page.addView(space(8))
-        page.addView(label("Lightweight Android interface\nLocal media picker — no upload required\nEditing features will be added in tested stages", 14f, Color.DKGRAY, false))
+        page.addView(label("Local media picker — no upload required\nExperimental 64 × 64 frame model\nEditing features will be added in tested stages", 14f, Color.DKGRAY, false))
         page.addView(space(28))
-        page.addView(label("Video Studio • Early access build 0.2.0", 12f, Color.GRAY, false))
+        page.addView(label("Video Studio • Early access build 0.3.0", 12f, Color.GRAY, false))
 
         setContentView(scroll)
     }
@@ -105,6 +132,9 @@ class MainActivity : Activity() {
             } catch (_: Exception) {
                 // Some document providers do not offer persistable access.
             }
+            selectedVideoUri = uri
+            modelResult.visibility = View.GONE
+            modelStatus.text = "Video selected. Run the local frame test when ready."
             val name = displayName(uri) ?: "Video selected"
             selectedMedia.text = "Selected: $name\nYour original file stays on your phone."
             previewHint.text = "Video preview. Use the controls to play or pause."
@@ -116,6 +146,45 @@ class MainActivity : Activity() {
                 true
             }
         }
+    }
+
+    private fun runCompletionTest() {
+        val uri = selectedVideoUri
+        if (uri == null) {
+            modelStatus.text = "Import a video before running the frame test."
+            return
+        }
+        modelButton.isEnabled = false
+        modelStatus.text = "Reading one frame and running local CPU inference…"
+        Thread {
+            var retriever: MediaMetadataRetriever? = null
+            try {
+                retriever = MediaMetadataRetriever()
+                retriever.setDataSource(this, uri)
+                val durationMs = retriever.extractMetadata(
+                    MediaMetadataRetriever.METADATA_KEY_DURATION
+                )?.toLongOrNull() ?: 0L
+                val frameTimeUs = (durationMs.coerceAtLeast(1L) * 500L)
+                val frame = retriever.getFrameAtTime(
+                    frameTimeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                ) ?: error("This video did not provide a readable frame.")
+                val result = CompletionFrameRunner.run(this, frame, 0.5f)
+                runOnUiThread {
+                    modelResult.setImageBitmap(result)
+                    modelResult.visibility = View.VISIBLE
+                    modelStatus.text = "Frame test completed on this phone. Preview is experimental and does not modify your video."
+                    modelButton.isEnabled = true
+                }
+                frame.recycle()
+            } catch (error: Throwable) {
+                runOnUiThread {
+                    modelStatus.text = "Frame test could not run: ${error.message ?: error.javaClass.simpleName}. Check that the model asset is installed and the video is readable."
+                    modelButton.isEnabled = true
+                }
+            } finally {
+                try { retriever?.release() } catch (_: Exception) {}
+            }
+        }.start()
     }
 
     private fun displayName(uri: Uri): String? {
