@@ -1,6 +1,12 @@
 name: BUORIN MOVi-A PairFlow v5 Seeded Repeatability Study
 on:
   workflow_dispatch:
+    inputs:
+      seed:
+        description: Random seed for this repeatability run
+        required: true
+        default: '20261211'
+        type: string
 permissions:
   contents: read
 jobs:
@@ -23,7 +29,7 @@ jobs:
       - name: Export expanded MOVi-A sample
         run: python buoron/scripts/prepare_movi_sample.py --output-dir ./buorin_movi_a_v5_sample --size 64 --train-clips 256 --validation-clips 32 --test-clips 32
       - name: Train PairFlow v4 architecture on expanded data
-        run: python buoron/scripts/train_movi_pair_flow_v5_repeat.py --data-dir ./buorin_movi_a_v5_sample/train --output ./buorin_movi_a_pair_flow_v5_repeat.pt --size 64 --steps 6000 --batch-size 4 --lr 0.0001 --max-flow 0.45 --device cpu --seed 20261210
+        run: python buoron/scripts/train_movi_pair_flow_v5_repeat.py --data-dir ./buorin_movi_a_v5_sample/train --output ./buorin_movi_a_pair_flow_v5_repeat.pt --size 64 --steps 6000 --batch-size 4 --lr 0.0001 --max-flow 0.45 --device cpu --seed "${{ inputs.seed }}"
       - name: Evaluate expanded validation set
         run: python buoron/scripts/evaluate_movi_pair_flow_v4.py --data-dir ./buorin_movi_a_v5_sample/validation --checkpoint ./buorin_movi_a_pair_flow_v5_repeat.pt --output ./evaluation/movi_pair_flow_v5_repeat_validation_metrics.json --size 64 --device cpu
       - name: Evaluate expanded held-out test set
