@@ -1,11 +1,8 @@
-name: BUORIN MOVi-A PairFlow v4 Local Matching Study
-
+name: BUORIN MOVi-A PairFlow v4 Correlation Study
 on:
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
   train-evaluate:
     runs-on: ubuntu-latest
@@ -25,12 +22,12 @@ jobs:
         run: python -c "import torch,tensorflow,tensorflow_datasets; print('Torch',torch.__version__,'TF',tensorflow.__version__,'TFDS',tensorflow_datasets.__version__)"
       - name: Export fixed MOVi-A sample
         run: python buoron/scripts/prepare_movi_sample.py --output-dir ./buorin_movi_a_sample --size 64 --train-clips 48 --validation-clips 8 --test-clips 8
-      - name: Train PairFlow v4 local matching
-        run: python buoron/scripts/train_movi_pair_flow_v4.py --data-dir ./buorin_movi_a_sample/train --output ./buorin_movi_a_pair_flow_v4.pt --size 64 --steps 3000 --batch-size 4 --lr 0.0001 --max-flow 0.45
-      - name: Evaluate v4 on held-out validation clips
-        run: python buoron/scripts/evaluate_movi_pair_flow_v4.py --data-dir ./buorin_movi_a_sample/validation --checkpoint ./buorin_movi_a_pair_flow_v4.pt --output ./evaluation/movi_pair_flow_v4_validation_metrics.json --size 64
-      - name: Evaluate v4 on held-out test clips
-        run: python buoron/scripts/evaluate_movi_pair_flow_v4.py --data-dir ./buorin_movi_a_sample/test --checkpoint ./buorin_movi_a_pair_flow_v4.pt --output ./evaluation/movi_pair_flow_v4_test_metrics.json --size 64
+      - name: Train PairFlow v4 local correlation
+        run: python buoron/scripts/train_movi_pair_flow_v4.py --data-dir ./buorin_movi_a_sample/train --output ./buorin_movi_a_pair_flow_v4.pt --size 64 --steps 2400 --batch-size 4 --lr 0.0001 --max-flow 0.45 --device cpu
+      - name: Evaluate v4 validation
+        run: python buoron/scripts/evaluate_movi_pair_flow_v4.py --data-dir ./buorin_movi_a_sample/validation --checkpoint ./buorin_movi_a_pair_flow_v4.pt --output ./evaluation/movi_pair_flow_v4_validation_metrics.json --size 64 --device cpu
+      - name: Evaluate v4 held-out test
+        run: python buoron/scripts/evaluate_movi_pair_flow_v4.py --data-dir ./buorin_movi_a_sample/test --checkpoint ./buorin_movi_a_pair_flow_v4.pt --output ./evaluation/movi_pair_flow_v4_test_metrics.json --size 64 --device cpu
       - name: Upload v4 checkpoint and reports
         uses: actions/upload-artifact@v4
         with:
