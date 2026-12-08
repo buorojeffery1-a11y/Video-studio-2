@@ -1,0 +1,48 @@
+name: BUORIN MOVi-A Pair Flow v4 Feature Correlation Study
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  train-evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install CPU dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy pillow tensorflow-cpu==2.16.2 tensorflow-datasets==4.9.7 tensorflow-metadata==1.15.0 protobuf==4.25.3
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Verify dependencies
+        run: python -c "import torch,tensorflow,tensorflow_datasets; print('Torch',torch.__version__,'TF',tensorflow.__version__,'TFDS',tensorflow_datasets.__version__)"
+      - name: Export fixed MOVi-A sample
+        run: |
+          python buoron/scripts/prepare_movi_sample.py --output-dir ./buorin_movi_a_sample --size 64 --train-clips 48 --validation-clips 8 --test-clips 8
+      - name: Train PairFlow v4
+        run: |
+          python buoron/scripts/train_movi_pair_flow_v4.py --data-dir ./buorin_movi_a_sample/train --output ./buorin_movi_a_pair_flow_v4.pt --size 64 --steps 2000 --batch-size 4 --lr 0.0001 --max-flow 0.45 --device cpu
+      - name: Evaluate v4 on held-out validation clips
+        run: |
+          python buoron/scripts/evaluate_movi_pair_flow_v4.py --data-dir ./buorin_movi_a_sample/validation --checkpoint ./buorin_movi_a_pair_flow_v4.pt --output ./evaluation/movi_pair_flow_v4_validation_metrics.json --size 64 --device cpu
+      - name: Evaluate v4 on held-out test clips
+        run: |
+          python buoron/scripts/evaluate_movi_pair_flow_v4.py --data-dir ./buorin_movi_a_sample/test --checkpoint ./buorin_movi_a_pair_flow_v4.pt --output ./evaluation/movi_pair_flow_v4_test_metrics.json --size 64 --device cpu
+      - name: Upload v4 checkpoint and reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: buorin-movi-a-pair-flow-v4
+          path: |
+            buorin_movi_a_pair_flow_v4.pt
+            buorin_movi_a_sample/summary.json
+            evaluation/movi_pair_flow_v4_validation_metrics.json
+            evaluation/movi_pair_flow_v4_test_metrics.json
+          if-no-files-found: error
+          retention-days: 7
