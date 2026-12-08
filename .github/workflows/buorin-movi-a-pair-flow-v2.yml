@@ -1,0 +1,93 @@
+name: BUORIN MOVi-A Pair Flow v2 Augmentation Study
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  train-evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install CPU dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy pillow tensorflow-cpu==2.16.2 tensorflow-datasets==4.9.7 tensorflow-metadata==1.15.0 protobuf==4.25.3
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Verify research dependencies
+        run: |
+          python - <<'PY'
+          import torch, tensorflow as tf, tensorflow_datasets as tfds
+          print("PyTorch:", torch.__version__)
+          print("TensorFlow:", tf.__version__)
+          print("TFDS:", tfds.__version__)
+          PY
+
+      - name: Export bounded MOVi-A sample
+        run: |
+          python buoron/scripts/prepare_movi_sample.py \
+            --output-dir ./buorin_movi_a_sample \
+            --size 64 \
+            --train-clips 48 \
+            --validation-clips 8 \
+            --test-clips 8
+
+      - name: Train PairFlow v2 with flip augmentation
+        run: |
+          python buoron/scripts/train_movi_pair_flow_v2.py \
+            --data-dir ./buorin_movi_a_sample/train \
+            --output ./buorin_movi_a_pair_flow_v2.pt \
+            --size 64 \
+            --steps 2400 \
+            --batch-size 4 \
+            --lr 0.0001 \
+            --max-flow 0.45 \
+            --device cpu
+
+      - name: Evaluate v2 on held-out validation clips
+        run: |
+          python buoron/scripts/evaluate_movi_pair_flow.py \
+            --data-dir ./buorin_movi_a_sample/validation \
+            --checkpoint ./buorin_movi_a_pair_flow_v2.pt \
+            --output ./evaluation/movi_pair_flow_v2_validation_metrics.json \
+            --size 64 \
+            --device cpu
+
+      - name: Evaluate v2 on official held-out test clips
+        run: |
+          python buoron/scripts/evaluate_movi_pair_flow.py \
+            --data-dir ./buorin_movi_a_sample/test \
+            --checkpoint ./buorin_movi_a_pair_flow_v2.pt \
+            --output ./evaluation/movi_pair_flow_v2_test_metrics.json \
+            --size 64 \
+            --device cpu
+
+      - name: Upload PairFlow v2 research artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: buorin-movi-a-pair-flow-v2
+          path: |
+            buorin_movi_a_pair_flow_v2.pt
+            buorin_movi_a_sample/summary.json
+            buorin_movi_a_sample/train/manifest.jsonl
+            buorin_movi_a_sample/train/*_annotations.npz
+            buorin_movi_a_sample/validation/manifest.jsonl
+            buorin_movi_a_sample/validation/*_annotations.npz
+            buorin_movi_a_sample/test/manifest.jsonl
+            buorin_movi_a_sample/test/*_annotations.npz
+            evaluation/movi_pair_flow_v2_validation_metrics.json
+            evaluation/movi_pair_flow_v2_test_metrics.json
+          if-no-files-found: error
+          retention-days: 7
