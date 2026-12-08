@@ -6,6 +6,7 @@ on:
     paths:
       - 'buoron/**'
       - 'engine/android/buoron/**'
+      - 'engine/android/studio/**'
       - '.github/workflows/buoron-completion-experiment.yml'
 
 permissions:
@@ -80,6 +81,12 @@ jobs:
           cp buoron_tinymotion_completion.onnx \
             engine/android/buoron/src/main/assets/buoron_tinymotion_completion.onnx
           test -s engine/android/buoron/src/main/assets/buoron_tinymotion_completion.onnx
+      - name: Package completion ONNX into Video Studio
+        run: |
+          mkdir -p engine/android/studio/src/main/assets
+          cp buoron_tinymotion_completion.onnx \
+            engine/android/studio/src/main/assets/buoron_tinymotion_completion.onnx
+          test -s engine/android/studio/src/main/assets/buoron_tinymotion_completion.onnx
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
@@ -98,11 +105,20 @@ jobs:
           gradle-version: "8.9"
       - name: Build Android completion-model test APK
         run: gradle -p engine/android :buoron:assembleDebug
+      - name: Build integrated Video Studio APK
+        run: gradle -p engine/android :studio:assembleDebug
       - name: Upload Android test APK
         uses: actions/upload-artifact@v4
         with:
           name: buorin-completion-android-test
           path: engine/android/buoron/build/outputs/apk/debug/buoron-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload Video Studio integrated APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: buorin-video-studio-android
+          path: engine/android/studio/build/outputs/apk/debug/studio-debug.apk
           if-no-files-found: error
           retention-days: 7
       - name: Upload completion experiment artifacts
