@@ -86,9 +86,9 @@ class MainActivity : Activity() {
 
         page.addView(label("ON-DEVICE AI EXPERIMENT", 12f, teal, true))
         page.addView(space(8))
-        page.addView(label("Test the experimental completion model on one frame from your selected video. This is a research preview, not a finished video effect. Your original video is not changed.", 14f, Color.DKGRAY, false))
+        page.addView(label("Process up to the first 12 seconds of your selected video on this phone. The experimental model runs on sampled frames and exports an MP4. Your original video is not changed.", 14f, Color.DKGRAY, false))
         page.addView(space(10))
-        modelButton = actionButton("Run local frame test") { runCompletionTest() }
+        modelButton = actionButton("Process short video (MP4)") { runMultiFrameProcessing() }
         page.addView(modelButton)
         page.addView(space(8))
         modelStatus = label("Select a video first. Processing runs locally on this phone.", 13f, Color.DKGRAY, false)
@@ -183,6 +183,40 @@ class MainActivity : Activity() {
                 }
             } finally {
                 try { retriever?.release() } catch (_: Exception) {}
+            }
+        }.start()
+    }
+
+    private fun runMultiFrameProcessing() {
+        val uri = selectedVideoUri
+        if (uri == null) {
+            modelStatus.text = "Import a video before processing."
+            return
+        }
+        modelButton.isEnabled = false
+        modelStatus.text = "Preparing video frames for on-device processing..."
+        Thread {
+            try {
+                val resultUri = CompletionVideoProcessor.process(this, uri) { progress ->
+                    runOnUiThread { modelStatus.text = "Processing frames and building MP4: $progress%" }
+                }
+                runOnUiThread {
+                    modelButton.isEnabled = true
+                    modelStatus.text = "Finished! Your processed MP4 is saved in Movies/VideoStudio. Opening it now."
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(resultUri, "video/mp4")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        })
+                    } catch (_: Exception) {
+                        modelStatus.text = "MP4 saved in Movies/VideoStudio. Open it from your Gallery or Files app."
+                    }
+                }
+            } catch (error: Throwable) {
+                runOnUiThread {
+                    modelButton.isEnabled = true
+                    modelStatus.text = "Video processing failed: ${error.message ?: error.javaClass.simpleName}. Your original video is unchanged."
+                }
             }
         }.start()
     }
