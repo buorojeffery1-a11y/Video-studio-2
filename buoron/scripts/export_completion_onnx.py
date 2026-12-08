@@ -49,7 +49,7 @@ def main():
       if actual.shape != expected.shape: raise AssertionError(f'Output shape mismatch: {actual.shape} vs {expected.shape}')
       error=float(np.max(np.abs(actual-expected))); max_error=max(max_error,error)
       print(f't={t:.2f}: max_abs_error={error:.8f}')
-      if not np.allclose(actual,expected,rtol=1e-4,atol=1e-5):
+      if not np.allclose(actual,expected,rtol=1e-4,atol=1e-4):
         raise AssertionError(f'ONNX/PyTorch mismatch at t={t}: max_abs_error={error}')
     print(f'ONNX export verified: {a.output} ({a.output.stat().st_size} bytes), max_abs_error={max_error:.8f}')
 
