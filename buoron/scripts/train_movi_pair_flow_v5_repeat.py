@@ -44,10 +44,10 @@ class PairDataset(Dataset):
 def augment(a,b,f,m):
     if torch.rand(()) < .5:
         a,b,f,m = a.flip(-1),b.flip(-1),f.flip(-1).clone(),m.flip(-1)
-        f[:,0] *= -1
+        f[0] *= -1
     if torch.rand(()) < .5:
         a,b,f,m = a.flip(-2),b.flip(-2),f.flip(-2).clone(),m.flip(-2)
-        f[:,1] *= -1
+        f[1] *= -1
     return a,b,f,m
 
 class Conv(nn.Module):
