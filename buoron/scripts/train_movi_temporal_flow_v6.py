@@ -82,8 +82,10 @@ class TemporalFlowV6(nn.Module):
         return torch.cat(corr,1)
     def decode(self,source_img,target_img,sf,tf,main_corr,context_corr):
         x=self.fuse(torch.cat((tf,sf,main_corr,context_corr),1))
-        x=F.interpolate(x,size=target_img.shape[-2:],mode="bilinear",align_corners=False)
-        x=self.up32(torch.cat((x,self.stem(target_img)),1))
+        # Match quarter-resolution decoder features with half-resolution target features.
+        target_features = self.stem(target_img)
+        x=F.interpolate(x,size=target_features.shape[-2:],mode="bilinear",align_corners=False)
+        x=self.up32(torch.cat((x,target_features),1))
         x=F.interpolate(x,size=source_img.shape[-2:],mode="bilinear",align_corners=False)
         x=self.up64(torch.cat((x,torch.cat((source_img,target_img),1)),1))
         return torch.tanh(self.head(x))*self.max_flow
