@@ -1,0 +1,53 @@
+name: BUORIN FrameGen v1 Next-Frame Prediction
+on:
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: Random seed for FrameGen v1
+        required: true
+        default: '20261214'
+        type: string
+permissions:
+  contents: read
+jobs:
+  train-evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install CPU dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy pillow tensorflow-cpu==2.16.2 tensorflow-datasets==4.9.7 tensorflow-metadata==1.15.0 protobuf==4.25.3
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Verify dependencies and script syntax
+        run: |
+          python -c "import torch,tensorflow,tensorflow_datasets; print('Torch',torch.__version__,'TF',tensorflow.__version__,'TFDS',tensorflow_datasets.__version__)"
+          python -m py_compile buoron/scripts/prepare_movi_sample.py buoron/scripts/train_movi_framegen_v1.py
+      - name: Export fixed MOVi-A sample
+        run: |
+          python buoron/scripts/prepare_movi_sample.py --output-dir ./buorin_movi_a_framegen_v1_sample --size 96 --train-clips 256 --validation-clips 32 --test-clips 32
+      - name: Train next-frame prediction model on CPU
+        run: |
+          python buoron/scripts/train_movi_framegen_v1.py --mode train --data-dir ./buorin_movi_a_framegen_v1_sample/train --output ./buorin_framegen_v1.pt --size 96 --steps 6000 --batch-size 4 --lr 0.0001 --device cpu --seed "${{ inputs.seed }}"
+      - name: Evaluate validation split
+        run: |
+          python buoron/scripts/train_movi_framegen_v1.py --mode evaluate --data-dir ./buorin_movi_a_framegen_v1_sample/validation --checkpoint ./buorin_framegen_v1.pt --output ./evaluation/framegen_v1_validation_metrics.json --device cpu
+      - name: Evaluate held-out test split
+        run: |
+          python buoron/scripts/train_movi_framegen_v1.py --mode evaluate --data-dir ./buorin_movi_a_framegen_v1_sample/test --checkpoint ./buorin_framegen_v1.pt --output ./evaluation/framegen_v1_test_metrics.json --device cpu
+      - name: Upload checkpoint and reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: buorin-framegen-v1-next-frame
+          path: |
+            buorin_framegen_v1.pt
+            buorin_movi_a_framegen_v1_sample/summary.json
+            evaluation/framegen_v1_validation_metrics.json
+            evaluation/framegen_v1_test_metrics.json
+          if-no-files-found: error
+          retention-days: 7
