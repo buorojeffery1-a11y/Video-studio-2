@@ -1,14 +1,22 @@
 name: BUORIN FrameGen v1 Next-Frame Prediction
+
 on:
   workflow_dispatch:
     inputs:
+      steps:
+        description: Training steps (6000 baseline or 24000 extended run)
+        required: true
+        default: '6000'
+        type: string
       seed:
         description: Random seed for FrameGen v1
         required: true
         default: '20261214'
         type: string
+
 permissions:
   contents: read
+
 jobs:
   train-evaluate:
     runs-on: ubuntu-latest
@@ -33,7 +41,7 @@ jobs:
           python buoron/scripts/prepare_movi_sample.py --output-dir ./buorin_movi_a_framegen_v1_sample --size 96 --train-clips 256 --validation-clips 32 --test-clips 32
       - name: Train next-frame prediction model on CPU
         run: |
-          python buoron/scripts/train_movi_framegen_v1.py --mode train --data-dir ./buorin_movi_a_framegen_v1_sample/train --output ./buorin_framegen_v1.pt --size 96 --steps 6000 --batch-size 4 --lr 0.0001 --device cpu --seed "${{ inputs.seed }}"
+          python buoron/scripts/train_movi_framegen_v1.py --mode train --data-dir ./buorin_movi_a_framegen_v1_sample/train --output ./buorin_framegen_v1.pt --size 96 --steps ${{ inputs.steps }} --batch-size 4 --lr 0.0001 --device cpu --seed "${{ inputs.seed }}"
       - name: Evaluate validation split
         run: |
           python buoron/scripts/train_movi_framegen_v1.py --mode evaluate --data-dir ./buorin_movi_a_framegen_v1_sample/validation --checkpoint ./buorin_framegen_v1.pt --output ./evaluation/framegen_v1_validation_metrics.json --device cpu
@@ -43,7 +51,7 @@ jobs:
       - name: Upload checkpoint and reports
         uses: actions/upload-artifact@v4
         with:
-          name: buorin-framegen-v1-next-frame
+          name: buorin-framegen-v1-next-frame-${{ inputs.steps }}-steps
           path: |
             buorin_framegen_v1.pt
             buorin_movi_a_framegen_v1_sample/summary.json
