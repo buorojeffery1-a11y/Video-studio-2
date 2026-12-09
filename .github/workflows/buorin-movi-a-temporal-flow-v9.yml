@@ -1,9 +1,9 @@
-name: BUORIN MOVi-A Temporal Flow v9
+name: BUORIN MOVi-A Segmentation-Aware Temporal Flow v9
 on:
   workflow_dispatch:
     inputs:
       seed:
-        description: Random seed for the object-aware motion experiment
+        description: Random seed for the v9 object-aware motion experiment
         required: true
         default: '20261212'
         type: string
@@ -28,19 +28,19 @@ jobs:
         run: |
           python -c "import torch,tensorflow,tensorflow_datasets; print('Torch',torch.__version__,'TF',tensorflow.__version__,'TFDS',tensorflow_datasets.__version__)"
           python -m py_compile buoron/scripts/train_movi_temporal_flow_v9.py
-      - name: Export expanded MOVi-A sample with object masks
+      - name: Export fixed MOVi-A sample with segmentation masks
         run: |
           python buoron/scripts/prepare_movi_sample.py --output-dir ./buorin_movi_a_v9_sample --size 96 --train-clips 256 --validation-clips 32 --test-clips 32
-      - name: Train object-aware three-frame temporal model on CPU
+      - name: Train segmentation-aware temporal model on CPU
         run: |
           python buoron/scripts/train_movi_temporal_flow_v9.py --mode train --data-dir ./buorin_movi_a_v9_sample/train --output ./buorin_temporal_flow_v9.pt --size 96 --steps 12000 --batch-size 4 --lr 0.0001 --max-flow 0.45 --device cpu --seed "${{ inputs.seed }}"
       - name: Evaluate temporal validation set
         run: |
           python buoron/scripts/train_movi_temporal_flow_v9.py --mode evaluate --data-dir ./buorin_movi_a_v9_sample/validation --checkpoint ./buorin_temporal_flow_v9.pt --output ./evaluation/temporal_flow_v9_validation_metrics.json --device cpu
-      - name: Evaluate held-out temporal test set
+      - name: Evaluate held-out test set
         run: |
           python buoron/scripts/train_movi_temporal_flow_v9.py --mode evaluate --data-dir ./buorin_movi_a_v9_sample/test --checkpoint ./buorin_temporal_flow_v9.pt --output ./evaluation/temporal_flow_v9_test_metrics.json --device cpu
-      - name: Upload temporal checkpoint and reports
+      - name: Upload checkpoint and reports
         uses: actions/upload-artifact@v4
         with:
           name: buorin-movi-a-temporal-flow-v9
