@@ -127,3 +127,13 @@ PairFlow v8 is the strongest experimental motion-estimation baseline in this pro
 
 ---
 *Prepared from the recorded experiment configurations and run metrics in the project history. This report should be updated if the underlying logs or artifacts reveal any discrepancy.*
+
+
+## PairFlow v10 — temporal motion-change supervision (experiment pending)
+
+- **Hypothesis:** explicitly supervising the change between the two adjacent predicted flow fields may improve temporal motion consistency across a three-frame sequence.
+- **Single main change from v9:** add a temporal-change loss: the predicted flow difference (second adjacent pair minus first) is matched to the corresponding ground-truth flow difference, only where both flow masks are valid. Weight: 0.1.
+- **Held fixed:** v9 segmentation-aware architecture and smoothness term, 96×96 resolution, 256/32/32 MOVi-A clips, 12,000 CPU steps, batch size 4, learning rate 1e-4, max normalized flow 0.45, same evaluation protocol.
+- **Important limitation:** comparing flow changes at corresponding image-grid coordinates is a simplified temporal regularizer; it is not a physically exact trajectory constraint and may penalize legitimate acceleration. This is an experiment, not an assumed improvement.
+- **Decision rule:** compare against v8 and v9 on the same held-out clips; repeat with a second seed. Keep v8 as the reference unless v10 demonstrates stable improvement.
+- **Status:** implementation created; training results pending.
