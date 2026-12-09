@@ -7,7 +7,7 @@ on:
         required: true
         default: '20261212'
         type: string
-      steps:
+      train_steps:
         description: Number of CPU training steps
         required: true
         default: 6000
@@ -35,23 +35,23 @@ jobs:
           python -m py_compile buoron/scripts/train_movi_temporal_flow_v7.py
       - name: Export expanded MOVi-A sample
         run: |
-          python buoron/scripts/prepare_movi_sample.py --output-dir ./buorin_movi_a_v6_sample --size 64 --train-clips 256 --validation-clips 32 --test-clips 32
+          python buoron/scripts/prepare_movi_sample.py --output-dir ./buorin_movi_a_v7_sample --size 64 --train-clips 256 --validation-clips 32 --test-clips 32
       - name: Train three-frame temporal model on CPU
         run: |
-          python buoron/scripts/train_movi_temporal_flow_v7.py --mode train --data-dir ./buorin_movi_a_v6_sample/train --output ./buorin_temporal_flow_v7.pt --size 64 --steps "${{ inputs.steps }}" --batch-size 4 --lr 0.0001 --max-flow 0.45 --device cpu --seed "${{ inputs.seed }}"
+          python buoron/scripts/train_movi_temporal_flow_v7.py --mode train --data-dir ./buorin_movi_a_v7_sample/train --output ./buorin_temporal_flow_v7.pt --size 64 --steps "${{ inputs.train_steps }}" --batch-size 4 --lr 0.0001 --max-flow 0.45 --device cpu --seed "${{ inputs.seed }}"
       - name: Evaluate temporal validation set
         run: |
-          python buoron/scripts/train_movi_temporal_flow_v7.py --mode evaluate --data-dir ./buorin_movi_a_v6_sample/validation --checkpoint ./buorin_temporal_flow_v7.pt --output ./evaluation/temporal_flow_v7_validation_metrics.json --device cpu
+          python buoron/scripts/train_movi_temporal_flow_v7.py --mode evaluate --data-dir ./buorin_movi_a_v7_sample/validation --checkpoint ./buorin_temporal_flow_v7.pt --output ./evaluation/temporal_flow_v7_validation_metrics.json --device cpu
       - name: Evaluate held-out temporal test set
         run: |
-          python buoron/scripts/train_movi_temporal_flow_v7.py --mode evaluate --data-dir ./buorin_movi_a_v6_sample/test --checkpoint ./buorin_temporal_flow_v7.pt --output ./evaluation/temporal_flow_v7_test_metrics.json --device cpu
+          python buoron/scripts/train_movi_temporal_flow_v7.py --mode evaluate --data-dir ./buorin_movi_a_v7_sample/test --checkpoint ./buorin_temporal_flow_v7.pt --output ./evaluation/temporal_flow_v7_test_metrics.json --device cpu
       - name: Upload temporal checkpoint and reports
         uses: actions/upload-artifact@v4
         with:
           name: buorin-movi-a-temporal-flow-v7
           path: |
             buorin_temporal_flow_v7.pt
-            buorin_movi_a_v6_sample/summary.json
+            buorin_movi_a_v7_sample/summary.json
             evaluation/temporal_flow_v7_validation_metrics.json
             evaluation/temporal_flow_v7_test_metrics.json
           if-no-files-found: error
