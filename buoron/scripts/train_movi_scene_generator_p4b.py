@@ -18,7 +18,7 @@ def resize_rgb(frame):
 
 def resize_mask(frame):
     a = np.squeeze(np.asarray(frame))
-    return np.asarray(Image.fromarray(a.astype(np.uint16), mode="I;16").resize(
+    return np.asarray(Image.fromarray(a.astype(np.int32)).resize(
         (SIZE, SIZE), Image.Resampling.NEAREST), dtype=np.int32)
 
 def resize_float(frame):
@@ -248,7 +248,7 @@ def main():
                        "Dataset and asset licensing must be reviewed before redistribution or commercial use."]
     }
     (a.output_dir / "p4b_results.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
-    lines = ["# Phase 4 P4-B — Layout-to-RGB Baseline", "",
+    lines = ["# Phase 4 P4-B â Layout-to-RGB Baseline", "",
              f"Status: {result['status']}", "",
              "This is a constrained single-frame synthesis experiment on synthetic Kubric MOVi-A.",
              "It is not text-to-video and does not establish real-world generalization.", "",
