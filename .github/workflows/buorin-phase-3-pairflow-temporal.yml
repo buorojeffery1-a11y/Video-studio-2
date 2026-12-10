@@ -1,0 +1,58 @@
+name: BUORIN Phase 3 - PairFlow Temporal Motion Research
+on:
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: "Seed for the temporal motion experiment"
+        required: true
+        default: "20261222"
+        type: string
+permissions:
+  contents: read
+jobs:
+  train-evaluate:
+    name: PairFlow temporal v8 / seed ${{ matrix.seed }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        seed: ["20261222", "20261223"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy pillow tensorflow-cpu==2.16.2 tensorflow-datasets==4.9.7 tensorflow-metadata==1.15.0 protobuf==4.25.3
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Verify dependencies and script syntax
+        run: |
+          python -c "import torch,tensorflow,tensorflow_datasets; print('Torch',torch.__version__,'TF',tensorflow.__version__,'TFDS',tensorflow_datasets.__version__)"
+          python -m py_compile buoron/scripts/prepare_movi_sample.py buoron/scripts/train_movi_temporal_flow_v8.py
+      - name: Export fixed MOVi-A sample with flow labels
+        run: |
+          python buoron/scripts/prepare_movi_sample.py --output-dir "./movi_phase3_seed_${{ matrix.seed }}" --size 96 --train-clips 256 --validation-clips 32 --test-clips 32
+      - name: Train temporal motion model
+        run: |
+          python buoron/scripts/train_movi_temporal_flow_v8.py --mode train --data-dir "./movi_phase3_seed_${{ matrix.seed }}/train" --output "./checkpoints/phase3_pairflow_v8_seed_${{ matrix.seed }}.pt" --size 96 --steps 12000 --batch-size 4 --lr 0.0001 --max-flow 0.45 --device cpu --seed ${{ matrix.seed }}
+      - name: Evaluate validation split
+        run: |
+          python buoron/scripts/train_movi_temporal_flow_v8.py --mode evaluate --data-dir "./movi_phase3_seed_${{ matrix.seed }}/validation" --checkpoint "./checkpoints/phase3_pairflow_v8_seed_${{ matrix.seed }}.pt" --output "./evaluation/phase3_pairflow_v8_seed_${{ matrix.seed }}_validation.json" --device cpu
+      - name: Evaluate held-out test split
+        run: |
+          python buoron/scripts/train_movi_temporal_flow_v8.py --mode evaluate --data-dir "./movi_phase3_seed_${{ matrix.seed }}/test" --checkpoint "./checkpoints/phase3_pairflow_v8_seed_${{ matrix.seed }}.pt" --output "./evaluation/phase3_pairflow_v8_seed_${{ matrix.seed }}_test.json" --device cpu
+      - name: Upload checkpoint and reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase3-pairflow-v8-seed-${{ matrix.seed }}
+          path: |
+            checkpoints/phase3_pairflow_v8_seed_${{ matrix.seed }}.pt
+            movi_phase3_seed_${{ matrix.seed }}/summary.json
+            evaluation/phase3_pairflow_v8_seed_${{ matrix.seed }}_validation.json
+            evaluation/phase3_pairflow_v8_seed_${{ matrix.seed }}_test.json
+          if-no-files-found: error
+          retention-days: 7
