@@ -40,9 +40,9 @@ jobs:
         run: |
           python buoron/scripts/audit_movi_scene_annotations.py \
             --output-dir ./p4a_audit --size 96 \
-            --train-clips "\${{ inputs.train_clips }}" \
-            --validation-clips "\${{ inputs.validation_clips }}" \
-            --test-clips "\${{ inputs.test_clips }}"
+            --train-clips "${{ inputs.train_clips }}" \
+            --validation-clips "${{ inputs.validation_clips }}" \
+            --test-clips "${{ inputs.test_clips }}"
       - name: Upload audit report and previews
         if: always()
         uses: actions/upload-artifact@v4
