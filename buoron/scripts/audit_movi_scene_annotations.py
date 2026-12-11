@@ -155,9 +155,9 @@ def main():
        "appearance_metadata_complete_clips":sum(not r["appearance_metadata"]["missing_fields"] and r["appearance_metadata"]["field_lengths_match"] and r["appearance_metadata"]["color_values_valid"] for r in rows),
        "exact_segmentation_mapping_clips":sum(r["appearance_metadata"]["exact_segmentation_mapping"] for r in rows),
        "critical_failures":critical,"limitations":["MOVi-A is synthetic.","No training was performed."]}
-    (a.output_dir/"p4a_audit.json").write_text(json.dumps(summary,indent=2)+"\n")
-    (a.output_dir/"p4a_clip_details.json").write_text(json.dumps(rows,indent=2)+"\n")
-    (a.output_dir/"p4a_appearance_details.json").write_text(json.dumps([{"split":r["split"],"source_index":r["source_index"],"appearance_metadata":r["appearance_metadata"]} for r in rows],indent=2)+"\n")
+    (a.output_dir/"p4a_audit.json").write_text(json.dumps(summary,indent=2,default=py)+"\n")
+    (a.output_dir/"p4a_clip_details.json").write_text(json.dumps(rows,indent=2,default=py)+"\n")
+    (a.output_dir/"p4a_appearance_details.json").write_text(json.dumps([{"split":r["split"],"source_index":r["source_index"],"appearance_metadata":r["appearance_metadata"]} for r in rows],indent=2,default=py)+"\n")
     report=["# Phase 4 P4-A — MOVi-A Annotation Audit","",f"Status: {summary['status']}","Training performed: No",
       f"Clips audited: {len(rows)}; passed: {len(rows)-failed}; failed: {failed}","","## Split integrity",
       f"Expected counts: {expected}",f"Observed counts: {observed}",f"Split integrity passed: {split_ok}","","## Annotation checks",
@@ -173,6 +173,6 @@ def main():
       "Raw segmentation is checked before the exporter's uint8 cast. Depth uses per-clip metadata depth_range.",
       "This audit does not train a model. MOVi-A is synthetic and does not establish real-world generalization.",""]
     (a.output_dir/"P4A_AUDIT_REPORT.md").write_text("\n".join(report))
-    print(json.dumps(summary,indent=2),flush=True)
+    print(json.dumps(summary,indent=2,default=py),flush=True)
     if critical: raise SystemExit(2)
 if __name__=="__main__": main()
