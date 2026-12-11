@@ -13,6 +13,7 @@ spec.loader.exec_module(base)
 FIELDS = ("material_label", "shape_label", "size_label")
 UNKNOWN = "__UNKNOWN__"
 VOCABS = {}
+TRAIN_CLIPS = 256
 ORIGINAL_LOAD = base.tfds.load
 ORIGINAL_PREPARE = base.prepare_clip
 BASE_CHANNELS = base.INPUT_CHANNELS
@@ -43,9 +44,11 @@ def load_with_vocab(*args, **kwargs):
     ds = ORIGINAL_LOAD(*args, **kwargs)
     split = kwargs.get("split", "")
     if isinstance(split, str) and split.startswith("train[:"):
-        count = int(split.split("[:",1)[1].split("]",1)[0])
+        split_count = int(split.split("[:",1)[1].split("]",1)[0])
+        if TRAIN_CLIPS > split_count:
+            raise ValueError("Training clip count exceeds loaded train/validation pool")
         global VOCABS
-        VOCABS = build_vocabs(ds, count)
+        VOCABS = build_vocabs(ds, TRAIN_CLIPS)
         print(json.dumps({"training_only_category_vocabularies":VOCABS}), flush=True)
     return ds
 
@@ -93,6 +96,8 @@ def main():
     p.add_argument("--batch-size",type=int,default=8)
     p.add_argument("--seed",type=int,default=20261230)
     a=p.parse_args()
+    global TRAIN_CLIPS
+    TRAIN_CLIPS = a.train_clips
     if min(a.train_clips,a.validation_clips,a.test_clips,a.epochs,a.batch_size)<1: p.error("counts must be positive")
     base.tfds.load=load_with_vocab
     base.prepare_clip=prepare_with_appearance
