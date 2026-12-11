@@ -96,6 +96,23 @@ def main():
       data_dir="gs://kubric-public/tfds",shuffle_files=False)
     model=tf.keras.models.load_model(a.checkpoint,
       custom_objects={"reconstruction_loss":p4b.reconstruction_loss},compile=False)
+    input_channels=int(model.input_shape[-1])
+    appearance_applied=False
+    if input_channels != p4b.INPUT_CHANNELS:
+        if input_channels < p4b.INPUT_CHANNELS:
+            raise ValueError(f"Unsupported checkpoint input channels: {input_channels}")
+        import train_movi_scene_generator_p4c4 as p4c4
+        train_ds=tfds.load("movi_a/128x128",split="train[:256]",
+          data_dir="gs://kubric-public/tfds",shuffle_files=False)
+        p4c4.VOCABS=p4c4.build_vocabs(train_ds,256)
+        expected=p4b.INPUT_CHANNELS+3+sum(len(p4c4.VOCABS[f])+1 for f in p4c4.FIELDS)
+        if expected != input_channels:
+            raise ValueError(f"P4-C4 conditioning mismatch: checkpoint expects {input_channels} channels, reconstructed {expected}")
+        p4b.prepare_clip=p4c4.prepare_with_appearance
+        appearance_applied=True
+        print(json.dumps({"appearance_conditioning_rebuilt":True,"input_channels":expected,"training_only_vocabularies":p4c4.VOCABS}),flush=True)
+    elif input_channels != p4b.INPUT_CHANNELS:
+        raise ValueError(f"Unsupported checkpoint input channels: {input_channels}")
     keys=["object_region_mean_rgb_mae","mask_boundary_edge_abs_error",
       "mask_boundary_contrast_abs_error","generated_boundary_edge_strength",
       "target_boundary_edge_strength","generated_boundary_contrast",
@@ -113,6 +130,7 @@ def main():
     result={
       "status":"COMPLETED","phase":"P4-C3","task":"mask-conditioned boundary and per-instance region adherence proxies",
       "checkpoint":a.checkpoint_label,
+      "input_channels":input_channels,"appearance_conditioning_applied":appearance_applied,
       "dataset":"synthetic Kubric MOVi-A","test_clips":a.test_clips,
       "frames_evaluated":n,"metrics":summary,
       "metric_definitions":{
