@@ -16,6 +16,7 @@ spec.loader.exec_module(p4c4)
 base = p4c4.base
 ORIGINAL_LOSS = base.reconstruction_loss
 
+@tf.keras.utils.register_keras_serializable(package="P4C5")
 def ssim_detail_loss(y_true, y_pred):
     l1 = tf.reduce_mean(tf.abs(y_true - y_pred))
     dx_t = y_true[:, :, 1:, :] - y_true[:, :, :-1, :]

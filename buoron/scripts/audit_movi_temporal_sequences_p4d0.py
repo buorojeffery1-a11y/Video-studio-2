@@ -37,8 +37,10 @@ def audit_clip(sample, index):
     nobj=None
     if "visibility" in inst:
         vis=arr(inst["visibility"])
-        if vis.ndim < 2 or vis.shape[0] != frames: errors.append(f"visibility frame mismatch {vis.shape}")
-        nobj=vis.shape[-1] if vis.ndim>=2 else 0
+        # MOVi-A visibility is [objects, frames].
+        if vis.ndim != 2 or vis.shape[1] != frames:
+            errors.append(f"visibility frame mismatch {vis.shape}; expected [objects, {frames}]")
+        nobj=vis.shape[0] if vis.ndim == 2 else 0
     if nobj is not None:
         for k in fields:
             if k in inst and k!="visibility":
