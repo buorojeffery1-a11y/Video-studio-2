@@ -1,0 +1,64 @@
+name: BUORIN Phase 4 — Labelled P4-B/P4-B3 Visual Comparison
+on:
+  workflow_dispatch:
+    inputs:
+      p4b_run_id:
+        description: "Completed original P4-B workflow run ID"
+        required: true
+        default: "48749418832"
+        type: string
+      p4b3_run_id:
+        description: "Completed P4-B3 experiment workflow run ID"
+        required: true
+        default: "48780862472"
+        type: string
+permissions:
+  actions: read
+  contents: read
+jobs:
+  visual_comparison:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install pinned CPU dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy==2.0.2 pillow tensorflow-cpu==2.18.0 keras==3.6.0 tensorflow-datasets==4.9.7 tensorflow-metadata==1.15.0 protobuf==4.25.3
+      - name: Download unchanged original P4-B checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: buorin-phase-4-p4b-layout-to-rgb
+          path: checkpoints/p4b
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.p4b_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download all P4-B3 comparison checkpoints
+        uses: actions/download-artifact@v4
+        with:
+          pattern: p4b3-*
+          path: checkpoints/p4b3
+          merge-multiple: false
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.p4b3_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Compile preview script
+        run: python -m py_compile buoron/scripts/build_p4b3_visual_comparison.py
+      - name: Build labelled, matched visual comparisons
+        run: |
+          python buoron/scripts/build_p4b3_visual_comparison.py \
+            --p4b checkpoints/p4b \
+            --p4b3 checkpoints/p4b3 \
+            --out p4b3_visual_comparison \
+            --samples 12
+      - name: Upload labelled comparison sheets and individual samples
+        uses: actions/upload-artifact@v4
+        with:
+          name: p4b-p4b3-labelled-visual-comparison
+          path: p4b3_visual_comparison/
+          if-no-files-found: error
+          retention-days: 30
