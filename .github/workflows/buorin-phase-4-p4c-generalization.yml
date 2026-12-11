@@ -1,0 +1,67 @@
+name: BUORIN Phase 4 P4-C — Generalization and Novelty Tests
+on:
+  workflow_dispatch:
+    inputs:
+      p4b_run_id:
+        description: "Successful P4-B workflow run containing checkpoint artifact"
+        required: true
+        default: "48749418832"
+        type: string
+      train_clips:
+        description: "Training clips in original split"
+        required: true
+        default: "256"
+        type: string
+      validation_clips:
+        description: "Validation clips in original split"
+        required: true
+        default: "32"
+        type: string
+      test_clips:
+        description: "Test clips in original split"
+        required: true
+        default: "32"
+        type: string
+jobs:
+  evaluate:
+    name: P4-C held-out and recombined-layout evaluation
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install CPU evaluation dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy==2.0.2 pillow tensorflow-cpu==2.18.0 keras==3.6.0 tensorflow-datasets==4.9.7 tensorflow-metadata==1.15.0 protobuf==4.25.3
+      - name: Download successful P4-B checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: buorin-phase-4-p4b-layout-to-rgb
+          run-id: ${{ inputs.p4b_run_id }}
+          github-token: ${{ github.token }}
+          path: ./p4b_artifact
+      - name: Compile P4-C evaluator
+        run: python -m py_compile buoron/scripts/evaluate_movi_scene_generator_p4c.py
+      - name: Run P4-C evaluation
+        run: |
+          python buoron/scripts/evaluate_movi_scene_generator_p4c.py \
+            --checkpoint ./p4b_artifact/best_model.keras \
+            --output-dir ./p4c_output \
+            --train-clips "${{ inputs.train_clips }}" \
+            --validation-clips "${{ inputs.validation_clips }}" \
+            --test-clips "${{ inputs.test_clips }}"
+      - name: Upload P4-C metrics and previews
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: buorin-phase-4-p4c-generalization
+          path: p4c_output/
+          if-no-files-found: warn
+          retention-days: 30
