@@ -37,7 +37,7 @@ def audit(s,split,idx,size,out):
     if video.ndim!=4 or video.shape[-1]!=3: err.append("RGB shape invalid")
     if not np.isfinite(video).all(): err.append("RGB non-finite")
     t,h,w=video.shape[:3]; mask0=np.zeros((size,size),dtype=np.int64)
-    seg={}
+    seg={}; raw=None
     if "segmentations" not in s:
         seg={"present":False,"errors":["missing"]}; err.append("segmentation missing")
     else:
@@ -85,9 +85,31 @@ def audit(s,split,idx,size,out):
     inst=s.get("instances",{}); vis=inst.get("visibility") if isinstance(inst,dict) else None
     nobj=int(np.asarray(py(vis)).shape[0]) if vis is not None and np.asarray(py(vis)).ndim else (1 if vis is not None else None)
     nz=max(0,int(seg.get("unique_ids",0))-int(seg.get("background_zero",False)))
+    fields=["color","color_label","material_label","shape_label","size_label"]
+    app={"present":isinstance(inst,dict),"missing_fields":[],"field_shapes":{},"field_lengths_match":False,"color_values_valid":False}
+    if isinstance(inst,dict):
+        for key in fields:
+            if key not in inst: app["missing_fields"].append(key)
+            else:
+                arr=np.asarray(py(inst[key])); app["field_shapes"][key]=list(arr.shape)
+        lengths=[int(np.asarray(py(inst[k])).shape[0]) for k in fields if k in inst and np.asarray(py(inst[k])).ndim>0]
+        app["field_lengths_match"]=(len(lengths)==len(fields) and nobj is not None and all(x==nobj for x in lengths))
+        if "color" in inst:
+            c=np.asarray(py(inst["color"]),dtype=np.float32)
+            app["color_values_valid"]=(nobj is not None and c.shape==(nobj,3) and np.isfinite(c).all() and c.min()>=-1e-4 and c.max()<=1.0001)
+    raw_ids=set(int(x) for x in np.unique(raw)) if raw is not None else set()
+    expected_ids=set(range(1,(nobj or 0)+1))
+    app["observed_nonzero_ids"]=sorted(x for x in raw_ids if x!=0)
+    app["expected_nonzero_ids"]=sorted(expected_ids)
+    app["exact_segmentation_mapping"]=bool(nobj is not None and raw is not None and raw_ids==(expected_ids|{0}))
+    if app["missing_fields"] or not app["field_lengths_match"] or not app["color_values_valid"]:
+        err.append("appearance metadata missing, malformed, or length-mismatched")
+    if not app["exact_segmentation_mapping"]:
+        err.append("segmentation IDs do not exactly match instance-order-plus-one mapping")
     rec={"split":split,"source_index":idx,"frames":t,"rgb_shape":list(video.shape),"segmentation":seg,"depth":dep,
          "metadata_visibility_object_count":nobj,"segmentation_nonzero_id_count":nz,
          "object_count_cardinality_match":nobj==nz if nobj is not None else None,
+         "appearance_metadata":app,
          "errors":err,"warnings":warn,"passed":not err}
     rgb=np.asarray(Image.fromarray(video[0].astype(np.uint8)).resize((size,size),Image.Resampling.BILINEAR))
     preview(rgb,mask0,depth0,out)
@@ -130,10 +152,12 @@ def main():
       "depth_error_clips":sum(bool(r["depth"].get("errors")) for r in rows),
       "object_metadata_checked":sum(r["object_count_cardinality_match"] is not None for r in rows),
       "object_metadata_cardinality_matches":sum(r["object_count_cardinality_match"] is True for r in rows),
-      "critical_failures":critical,"limitations":["Object-count agreement does not prove exact ID mapping.",
-      "Human review of preview triptychs is required.","MOVi-A is synthetic.","No training was performed."]}
+       "appearance_metadata_complete_clips":sum(not r["appearance_metadata"]["missing_fields"] and r["appearance_metadata"]["field_lengths_match"] and r["appearance_metadata"]["color_values_valid"] for r in rows),
+       "exact_segmentation_mapping_clips":sum(r["appearance_metadata"]["exact_segmentation_mapping"] for r in rows),
+       "critical_failures":critical,"limitations":["MOVi-A is synthetic.","No training was performed."]}
     (a.output_dir/"p4a_audit.json").write_text(json.dumps(summary,indent=2)+"\n")
     (a.output_dir/"p4a_clip_details.json").write_text(json.dumps(rows,indent=2)+"\n")
+    (a.output_dir/"p4a_appearance_details.json").write_text(json.dumps([{"split":r["split"],"source_index":r["source_index"],"appearance_metadata":r["appearance_metadata"]} for r in rows],indent=2)+"\n")
     report=["# Phase 4 P4-A — MOVi-A Annotation Audit","",f"Status: {summary['status']}","Training performed: No",
       f"Clips audited: {len(rows)}; passed: {len(rows)-failed}; failed: {failed}","","## Split integrity",
       f"Expected counts: {expected}",f"Observed counts: {observed}",f"Split integrity passed: {split_ok}","","## Annotation checks",
@@ -141,9 +165,11 @@ def main():
       f"Segmentation IDs above uint8: {summary['segmentation_ids_exceed_uint8']}",
       f"Segmentation-error clips: {summary['segmentation_error_clips']}",f"Depth-error clips: {summary['depth_error_clips']}",
       f"Object cardinality checked: {summary['object_metadata_checked']}",
-      f"Object cardinality matches: {summary['object_metadata_cardinality_matches']}","","## Critical failures"]
+      f"Object cardinality matches: {summary['object_metadata_cardinality_matches']}",
+      f"Appearance metadata complete clips: {summary['appearance_metadata_complete_clips']}",
+      f"Exact segmentation mapping clips: {summary['exact_segmentation_mapping_clips']}","","## Critical failures"]
     report += ["- "+x for x in critical] if critical else ["- None."]
-    report += ["","Inspect RGB / segmentation / depth triptychs in previews. Cardinality agreement is not proof of exact object-ID mapping.",
+    report += ["","Inspect RGB / segmentation / depth triptychs in previews. Exact segmentation IDs are checked against the documented instance-order-plus-one convention.",
       "Raw segmentation is checked before the exporter's uint8 cast. Depth uses per-clip metadata depth_range.",
       "This audit does not train a model. MOVi-A is synthetic and does not establish real-world generalization.",""]
     (a.output_dir/"P4A_AUDIT_REPORT.md").write_text("\n".join(report))
