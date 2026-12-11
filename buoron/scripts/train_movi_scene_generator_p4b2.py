@@ -26,7 +26,7 @@ def boundary_map(x):
     return dil.astype(np.float32)[...,None]
 
 def packed_generator(ds,split,variant):
-    for x,y,_,_ in base.frame_generator(ds,split):
+    for x,y in base.frame_generator(ds,split):
         bm=boundary_map(x) if variant=="boundary" else np.zeros((base.SIZE,base.SIZE,1),np.float32)
         yield x,np.concatenate([y,bm],axis=-1)
 
@@ -64,7 +64,7 @@ def edge_strength(a,mask):
 
 def evaluate(model,ds,out):
     maes=[];psnrs=[];ssims=[];eg=[];et=[];be=[]
-    for x,y,_,_ in base.frame_generator(ds,"test"):
+    for x,y in base.frame_generator(ds,"test"):
         pred=model(x[None,...],training=False)[0].numpy()
         maes.append(float(np.abs(pred-y).mean()))
         psnrs.append(float(tf.image.psnr(y[None,...],pred[None,...],max_val=1.)[0].numpy()))
