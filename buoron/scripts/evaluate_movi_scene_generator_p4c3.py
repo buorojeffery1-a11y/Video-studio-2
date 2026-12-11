@@ -86,6 +86,7 @@ def main():
     ap.add_argument("--checkpoint",type=Path,required=True)
     ap.add_argument("--output-dir",type=Path,required=True)
     ap.add_argument("--test-clips",type=int,default=32)
+    ap.add_argument("--checkpoint-label",type=str,default="original P4-B best_model.keras")
     a=ap.parse_args()
     if a.test_clips<1: ap.error("--test-clips must be positive")
     a.output_dir.mkdir(parents=True,exist_ok=True)
@@ -111,7 +112,7 @@ def main():
     summary={k:(float(np.mean(v)) if v else None) for k,v in vals.items()}
     result={
       "status":"COMPLETED","phase":"P4-C3","task":"mask-conditioned boundary and per-instance region adherence proxies",
-      "checkpoint":"unchanged original P4-B best_model.keras",
+      "checkpoint":a.checkpoint_label,
       "dataset":"synthetic Kubric MOVi-A","test_clips":a.test_clips,
       "frames_evaluated":n,"metrics":summary,
       "metric_definitions":{
@@ -122,7 +123,7 @@ def main():
       "limitations":[
         "These are mask-conditioned visual alignment proxies, not semantic object recognition or proof that the generated object is correct.",
         "The target RGB is used only for offline evaluation, never as model input.",
-        "Only the original P4-B checkpoint and synthetic MOVi-A are tested.",
+        "Only the supplied checkpoint and synthetic MOVi-A are tested.",
         "Small, overlapping, truncated or absent masks may be excluded from per-instance metrics.",
         "No training or checkpoint modification occurs."
       ],

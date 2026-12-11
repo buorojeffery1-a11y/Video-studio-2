@@ -7,6 +7,16 @@ on:
         required: true
         default: "48749418832"
         type: string
+      p4b_artifact_name:
+        description: "Exact checkpoint artifact name from the selected training run"
+        required: true
+        default: "buorin-phase-4-p4b-layout-to-rgb"
+        type: string
+      checkpoint_label:
+        description: "Human-readable checkpoint label recorded in the evaluation report"
+        required: true
+        default: "original P4-B best_model.keras"
+        type: string
       test_clips:
         description: "Official held-out MOVi-A test clips"
         required: true
@@ -33,7 +43,7 @@ jobs:
       - name: Download unchanged P4-B checkpoint
         uses: actions/download-artifact@v4
         with:
-          name: buorin-phase-4-p4b-layout-to-rgb
+          name: ${{ inputs.p4b_artifact_name }}
           run-id: ${{ inputs.p4b_run_id }}
           github-token: ${{ github.token }}
           path: ./p4b_artifact
@@ -44,7 +54,8 @@ jobs:
           python buoron/scripts/evaluate_movi_scene_generator_p4c3.py \
             --checkpoint ./p4b_artifact/best_model.keras \
             --output-dir ./p4c3_output \
-            --test-clips "${{ inputs.test_clips }}"
+            --test-clips "${{ inputs.test_clips }}" \
+            --checkpoint-label "${{ inputs.checkpoint_label }}"
       - name: Upload metrics and visual previews
         if: always()
         uses: actions/upload-artifact@v4
