@@ -21,7 +21,7 @@ permissions:
   contents: read
 jobs:
   compare:
-    name: ${{ matrix.variant } seed ${{ matrix.seed }
+    name: ${{ matrix.variant }}
     runs-on: ubuntu-latest
     timeout-minutes: 360
     strategy:
@@ -49,10 +49,10 @@ jobs:
         run: |
           python buoron/scripts/train_movi_scene_generator_p4b.py \
             --output-dir ./p4c4_output \
-            --seed "${{ matrix.seed }" \
-            --train-clips "${{ inputs.train_clips }" \
-            --validation-clips "${{ inputs.validation_clips }" \
-            --test-clips "${{ inputs.test_clips }" \
+            --seed "${{ matrix.seed }}" \
+            --train-clips "${{ inputs.train_clips }}" \
+            --validation-clips "${{ inputs.validation_clips }}" \
+            --test-clips "${{ inputs.test_clips }}" \
             --epochs 12 \
             --batch-size 8
       - name: Train appearance-conditioned P4-C4
@@ -60,17 +60,17 @@ jobs:
         run: |
           python buoron/scripts/train_movi_scene_generator_p4c4.py \
             --output-dir ./p4c4_output \
-            --seed "${{ matrix.seed }" \
-            --train-clips "${{ inputs.train_clips }" \
-            --validation-clips "${{ inputs.validation_clips }" \
-            --test-clips "${{ inputs.test_clips }" \
+            --seed "${{ matrix.seed }}" \
+            --train-clips "${{ inputs.train_clips }}" \
+            --validation-clips "${{ inputs.validation_clips }}" \
+            --test-clips "${{ inputs.test_clips }}" \
             --epochs 12 \
             --batch-size 8
       - name: Upload checkpoints, metrics, histories and previews
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: p4c4-${{ matrix.variant }-seed-${{ matrix.seed }
+          name: p4c4-${{ matrix.variant }}-seed-${{ matrix.seed }}
           path: p4c4_output/
           if-no-files-found: warn
           retention-days: 30
