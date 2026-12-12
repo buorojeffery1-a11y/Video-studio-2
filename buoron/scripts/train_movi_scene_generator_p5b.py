@@ -15,7 +15,8 @@ FIELDS=("material_label","shape_label","size_label")
 VOCABS={"material_label":["metal","rubber"],"shape_label":["cube","cylinder","sphere"],"size_label":["large","small"]}
 WORDS=["small","large","metal","rubber","cube","cylinder","sphere","blue","brown","cyan","gray","green","purple","red","yellow"]
 WI={w:i for i,w in enumerate(WORDS)}
-COLOURS=["blue","brown","cyan","gray","green","purple","red","yellow"]
+LABELS={"shape_label":("cube","cylinder","sphere"),"size_label":("small","large"),"material_label":("metal","rubber"),"color_label":("blue","brown","cyan","gray","green","purple","red","yellow")}
+COLOURS=list(LABELS["color_label"])
 def tok(v):
  a=np.asarray(v)
  if a.size!=1: raise ValueError("non-scalar metadata")
@@ -31,7 +32,14 @@ def prompt(sample):
  for oid in selected:
   j=oid-1
   for f in FIELDS:
-   w=tok(inst[f][j])
+   raw=tok(inst[f][j])
+   try: label_index=int(raw)
+   except ValueError:
+    if raw not in LABELS[f]: raise ValueError("Unknown "+f+" label "+raw)
+    w=raw
+   else:
+    if not 0<=label_index<len(LABELS[f]): raise ValueError("Invalid "+f+" index "+raw)
+    w=LABELS[f][label_index]
    if w not in WI: raise ValueError("Unknown text token "+w)
    v[WI[w]]=1
   ci=int(np.asarray(inst["color_label"])[j])
