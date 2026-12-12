@@ -1,0 +1,46 @@
+name: BUORIN Phase 5 P5-A Conditioning Data Audit
+on:
+  workflow_dispatch:
+    inputs:
+      train_clips:
+        description: "Training clips to audit"
+        required: true
+        default: "16"
+        type: string
+      validation_clips:
+        description: "Validation clips to audit"
+        required: true
+        default: "4"
+        type: string
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install pinned CPU audit dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy pillow tensorflow-cpu==2.18.0 tensorflow-datasets==4.9.7 tensorflow-metadata==1.15.0 protobuf==4.25.3
+      - name: Compile audit
+        run: python -m py_compile buoron/scripts/audit_movi_p5a_conditioning.py
+      - name: Run read-only conditioning audit
+        run: |
+          python buoron/scripts/audit_movi_p5a_conditioning.py \\
+            --train-clips "${{ inputs.train_clips }}" \\
+            --validation-clips "${{ inputs.validation_clips }}" \\
+            --output-dir ./p5a_audit_output
+      - name: Upload audit report and reference crops
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: buorin-phase-5-p5a-conditioning-audit
+          path: p5a_audit_output/
+          if-no-files-found: warn
+          retention-days: 14
