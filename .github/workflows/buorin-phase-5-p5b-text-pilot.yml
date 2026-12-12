@@ -40,7 +40,7 @@ jobs:
         with:
           name: p4c5-ssim_detail-seed-20261231
           run-id: 48873035385
-          github-token: \${{ github.token }}
+          github-token: ${{ github.token }}
           path: ./p4c5_seed31
       - name: Verify checkpoint SHA-256
         run: |
@@ -69,10 +69,10 @@ jobs:
           python buoron/scripts/train_movi_scene_generator_p5b.py \
             --checkpoint "$CHECKPOINT" \
             --output-dir ./p5b_output \
-            --train-clips "\${{ inputs.train_clips }}" \
-            --validation-clips "\${{ inputs.validation_clips }}" \
-            --test-clips "\${{ inputs.test_clips }}" \
-            --epochs "\${{ inputs.epochs }}"
+            --train-clips "${{ inputs.train_clips }}" \
+            --validation-clips "${{ inputs.validation_clips }}" \
+            --test-clips "${{ inputs.test_clips }}" \
+            --epochs "${{ inputs.epochs }}"
       - name: Upload P5-B results and checkpoint
         if: always()
         uses: actions/upload-artifact@v4
