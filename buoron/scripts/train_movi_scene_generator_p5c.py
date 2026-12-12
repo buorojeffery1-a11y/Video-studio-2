@@ -74,6 +74,10 @@ def build_p5c(checkpoint: Path):
     if base.input_shape[-1] != BASE_CHANNELS:
         raise ValueError(f"Expected {BASE_CHANNELS} P4-C5 channels, got {base.input_shape}")
 
+    # P4-C5 is a frozen reference: only the new prompt encoder and FiLM adapters train.
+    for layer in base.layers:
+        layer.trainable = False
+
     scene = tf.keras.Input((SIZE, SIZE, BASE_CHANNELS), name="scene_layout_appearance")
     prompt = tf.keras.Input((len(WORDS),), name="attribute_prompt_vector")
     prompt_embedding = tf.keras.layers.Dense(
@@ -202,6 +206,23 @@ def score(model, dataset):
     }
 
 
+def score_baseline(base, dataset):
+    """Evaluate the frozen P4-C5 renderer on the same held-out frames."""
+    mae_sum = psnr_sum = ssim_sum = 0.0
+    frames = 0
+    for (scene, _prompt), target in dataset:
+        prediction = base(scene, training=False)
+        count = int(target.shape[0])
+        mae_sum += float(tf.reduce_sum(tf.reduce_mean(tf.abs(target - prediction), [1, 2, 3])))
+        psnr_sum += float(tf.reduce_sum(tf.image.psnr(target, prediction, max_val=1.0)))
+        ssim_sum += float(tf.reduce_sum(tf.image.ssim(target, prediction, max_val=1.0, filter_size=7)))
+        frames += count
+    if not frames:
+        raise ValueError("Baseline evaluation dataset produced no frames")
+    return {"frames": frames, "mae": mae_sum / frames,
+            "psnr_db": psnr_sum / frames, "ssim": ssim_sum / frames}
+
+
 def random_derangements(n, count=9, seed=20261212):
     if n < 2:
         raise ValueError("At least two held-out clips are required for prompt shuffling")
@@ -314,7 +335,8 @@ def main():
         key: float(np.mean([row[key] for row in shuffled_scores]))
         for key in ("mae", "psnr_db", "ssim")
     }
-    baseline_score = score(base, dataset_for(test_ds, args.batch_size)) if False else None
+    baseline_score = score_baseline(base, dataset_for(test_ds, args.batch_size))
+    trainable_parameter_count = int(sum(np.prod(weight.shape) for weight in model.trainable_weights))
     result = {
         "phase": "P5-C",
         "status": "COMPLETED",
@@ -333,8 +355,11 @@ def main():
             "epochs_completed": len(history.history.get("loss", [])),
             "learning_rate": 1e-5,
             "batch_size": args.batch_size,
+            "trainable_parameter_count": trainable_parameter_count,
+            "frozen_p4c5_layers": len(base.layers),
         },
         "evaluation": {
+            "frozen_p4c5_baseline": baseline_score,
             "text_matched": matched,
             "text_shuffled_mean": shuffled_mean,
             "text_shuffled_each_derangement": shuffled_scores,
