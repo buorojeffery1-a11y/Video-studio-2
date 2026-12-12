@@ -41,11 +41,8 @@ def prompt(sample):
 def make_expanded(path):
  old=tf.keras.models.load_model(path,compile=False)
  if old.input_shape[-1]!=BASE: raise ValueError("Expected 25-channel P4-C5 checkpoint")
- cfg=copy.deepcopy(old.get_config())
- inp=next(x for x in cfg["layers"] if x["class_name"]=="InputLayer")["config"]
- k="batch_shape" if "batch_shape" in inp else "batch_input_shape"
- inp[k]=[None,SIZE,SIZE,BASE+len(WORDS)]
- new=tf.keras.Model.from_config(cfg)
+ expanded_input=tf.keras.Input((SIZE,SIZE,BASE+len(WORDS)),name="text_conditioned_layout")
+ new=tf.keras.models.clone_model(old,input_tensors=expanded_input)
  first=False
  for layer in old.layers:
   w=layer.get_weights()
