@@ -174,7 +174,16 @@ def dataset_for(ds, batch_size: int, prompt_order=None, shuffle=False):
 
     def generate():
         for sample, vector in zip(samples, vectors):
-            for scene_frame, target in p5b.clip_frames(sample, vector):
+            for expanded_frame, target in p5b.clip_frames(sample, vector):
+                # P5-B appends 15 spatial prompt maps to the 25-channel scene.
+                # P5-C conditions through its separate 15-value FiLM input, so
+                # retain only the original P4-C5 scene channels here.
+                scene_frame = expanded_frame[..., :BASE_CHANNELS]
+                if scene_frame.shape != (SIZE, SIZE, BASE_CHANNELS):
+                    raise ValueError(
+                        f"Expected P4-C5 scene shape {(SIZE, SIZE, BASE_CHANNELS)}, "
+                        f"got {scene_frame.shape}"
+                    )
                 yield (scene_frame, vector), target
 
     dataset = tf.data.Dataset.from_generator(generate, output_signature=signature)
