@@ -31,11 +31,7 @@ jobs:
       - name: Compile audit
         run: python -m py_compile buoron/scripts/audit_movi_p5a_conditioning.py
       - name: Run read-only conditioning audit
-        run: |
-          python buoron/scripts/audit_movi_p5a_conditioning.py \\
-            --train-clips "${{ inputs.train_clips }}" \\
-            --validation-clips "${{ inputs.validation_clips }}" \\
-            --output-dir ./p5a_audit_output
+        run: python buoron/scripts/audit_movi_p5a_conditioning.py --train-clips "${{ inputs.train_clips }}" --validation-clips "${{ inputs.validation_clips }}" --output-dir ./p5a_audit_output
       - name: Upload audit report and reference crops
         if: always()
         uses: actions/upload-artifact@v4
