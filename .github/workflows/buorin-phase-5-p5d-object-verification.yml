@@ -1,0 +1,25 @@
+name: BUORIN Phase 5 P5-D Object Attribute Verification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-object-conditioning:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out research branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install test dependency
+        run: python -m pip install --disable-pip-version-check numpy==2.0.2
+      - name: Compile P5-D source and tests
+        run: python -m py_compile buoron/scripts/p5d_object_attributes.py tests/test_p5d_object_attributes.py
+      - name: Run P5-D object-alignment tests
+        run: python -m unittest discover -s tests -p "test_p5d_object_attributes.py" -v
