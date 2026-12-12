@@ -1,0 +1,71 @@
+name: BUORIN Phase 5 P5-C FiLM Architecture Verification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  verify-p5c:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Download exact frozen P4-C5 checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: p4c5-ssim_detail-seed-20261231
+          run-id: 48873035385
+          github-token: ${{ github.token }}
+          path: ./p4c5_seed31
+
+      - name: Verify checkpoint SHA-256
+        run: |
+          python - <<'PY'
+          import hashlib
+          from pathlib import Path
+          files = list(Path("p4c5_seed31").rglob("best_model.keras"))
+          if len(files) != 1:
+              raise SystemExit(f"Expected one best_model.keras, found {len(files)}")
+          path = files[0]
+          digest = hashlib.sha256(path.read_bytes()).hexdigest()
+          expected = "0daa966c3871ea14582eddab12c3442ef9519e11b8f92ea6b803692dbda8a153"
+          print("checkpoint:", path)
+          print("sha256:", digest)
+          if digest != expected:
+              raise SystemExit("P4-C5 checkpoint SHA-256 mismatch")
+          Path("p4c5_checkpoint_path.txt").write_text(str(path))
+          PY
+
+      - name: Install pinned CPU dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy==2.0.2 pillow tensorflow-cpu==2.18.0 keras==3.6.0 tensorflow-datasets==4.9.7 tensorflow-metadata==1.15.0 protobuf==4.25.3
+
+      - name: Compile P5-C sources
+        run: |
+          python -m py_compile buoron/scripts/train_movi_scene_generator_p5c.py buoron/scripts/train_movi_scene_generator_p5b.py buoron/scripts/train_movi_scene_generator_p4c4.py buoron/scripts/train_movi_scene_generator_p4b.py
+
+      - name: Verify zero-start FiLM reproduces P4-C5
+        run: |
+          CHECKPOINT="$(cat p4c5_checkpoint_path.txt)"
+          python buoron/scripts/train_movi_scene_generator_p5c.py \
+            --checkpoint "$CHECKPOINT" \
+            --output-dir ./p5c_verification \
+            --verify-only
+
+      - name: Upload architecture verification report
+        uses: actions/upload-artifact@v4
+        with:
+          name: buorin-phase-5-p5c-architecture-verification
+          path: p5c_verification/
+          if-no-files-found: error
+          retention-days: 14
