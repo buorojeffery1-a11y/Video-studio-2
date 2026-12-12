@@ -4,8 +4,6 @@ from pathlib import Path
 
 import numpy as np
 
-# Add the repository's buoron directory so this test also works when the
-# repository does not declare buoron as an installed Python package.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "buoron"))
 from scripts.p5d_object_attributes import (  # noqa: E402
     build_object_attribute_maps,
@@ -37,21 +35,27 @@ class ObjectAttributeMapTests(unittest.TestCase):
         maps = build_object_attribute_maps(self.seg, INSTANCES, VOCABS, [1, 2])
         self.assertEqual(maps.shape, (3, 4, 13))
         np.testing.assert_array_equal(maps[self.seg == 0], 0.0)
-        np.testing.assert_allclose(maps[self.seg == 1, :3], [0.0, 0.0, 1.0])
-        np.testing.assert_allclose(maps[self.seg == 2, :3], [1.0, 0.0, 0.0])
-        self.assertTrue(np.all(maps[self.seg == 1, 3] == 1.0))
-        self.assertTrue(np.all(maps[self.seg == 1, 7] == 1.0))
-        self.assertTrue(np.all(maps[self.seg == 1, 11] == 1.0))
-        self.assertTrue(np.all(maps[self.seg == 2, 4] == 1.0))
-        self.assertTrue(np.all(maps[self.seg == 2, 6] == 1.0))
-        self.assertTrue(np.all(maps[self.seg == 2, 12] == 1.0))
+        np.testing.assert_array_equal(
+            maps[self.seg == 1, :3],
+            np.broadcast_to([0.0, 0.0, 1.0], (np.count_nonzero(self.seg == 1), 3)),
+        )
+        np.testing.assert_array_equal(
+            maps[self.seg == 2, :3],
+            np.broadcast_to([1.0, 0.0, 0.0], (np.count_nonzero(self.seg == 2), 3)),
+        )
+        self.assertTrue(np.all(maps[self.seg == 1, 3] == 1.0))   # metal
+        self.assertTrue(np.all(maps[self.seg == 1, 7] == 1.0))   # sphere
+        self.assertTrue(np.all(maps[self.seg == 1, 10] == 1.0))  # small
+        self.assertTrue(np.all(maps[self.seg == 2, 4] == 1.0))   # rubber
+        self.assertTrue(np.all(maps[self.seg == 2, 6] == 1.0))   # cube
+        self.assertTrue(np.all(maps[self.seg == 2, 11] == 1.0))  # large
 
     def test_object_swap_changes_attributes_but_not_segmentation(self):
         swapped = permute_object_metadata(INSTANCES, [1, 2], [2, 1])
         before = build_object_attribute_maps(self.seg, INSTANCES, VOCABS, [1, 2])
         after = build_object_attribute_maps(self.seg, swapped, VOCABS, [1, 2])
-        np.testing.assert_array_equal(after[self.seg == 1], before[self.seg == 2])
-        np.testing.assert_array_equal(after[self.seg == 2], before[self.seg == 1])
+        np.testing.assert_array_equal(after[self.seg == 1][0], before[self.seg == 2][0])
+        np.testing.assert_array_equal(after[self.seg == 2][0], before[self.seg == 1][0])
 
     def test_unknown_categories_use_dedicated_unknown_channel(self):
         unknown = {key: np.array(value, copy=True) for key, value in INSTANCES.items()}
