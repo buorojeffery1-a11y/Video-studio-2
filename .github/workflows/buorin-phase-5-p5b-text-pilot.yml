@@ -1,0 +1,83 @@
+name: BUORIN Phase 5 P5-B Text Conditioning Pilot
+on:
+  workflow_dispatch:
+    inputs:
+      train_clips:
+        description: "Training clips"
+        required: true
+        default: "16"
+        type: string
+      validation_clips:
+        description: "Validation clips"
+        required: true
+        default: "4"
+        type: string
+      test_clips:
+        description: "Held-out test clips"
+        required: true
+        default: "4"
+        type: string
+      epochs:
+        description: "CPU pilot epochs"
+        required: true
+        default: "3"
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  p5b:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Download exact frozen P4-C5 seed-20261231 checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: p4c5-ssim_detail-seed-20261231
+          run-id: 48873035385
+          github-token: \${{ github.token }}
+          path: ./p4c5_seed31
+      - name: Verify checkpoint SHA-256
+        run: |
+          python - <<'PY'
+          import hashlib, pathlib
+          files=list(pathlib.Path("p4c5_seed31").rglob("best_model.keras"))
+          if len(files)!=1:
+              raise SystemExit(f"Expected exactly one best_model.keras, found {len(files)}")
+          p=files[0]
+          digest=hashlib.sha256(p.read_bytes()).hexdigest()
+          expected="0daa966c3871ea14582eddab12c3442ef9519e11b8f92ea6b803692dbda8a153"
+          print("checkpoint:",p)
+          print("sha256:",digest)
+          if digest!=expected: raise SystemExit("P4-C5 checkpoint SHA-256 mismatch")
+          pathlib.Path("p4c5_checkpoint_path.txt").write_text(str(p))
+          PY
+      - name: Install pinned CPU dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy==2.0.2 pillow tensorflow-cpu==2.18.0 keras==3.6.0 tensorflow-datasets==4.9.7 tensorflow-metadata==1.15.0 protobuf==4.25.3
+      - name: Compile P5-B pilot
+        run: python -m py_compile buoron/scripts/train_movi_scene_generator_p5b.py
+      - name: Run small CPU text-conditioning pilot
+        run: |
+          CHECKPOINT="$(cat p4c5_checkpoint_path.txt)"
+          python buoron/scripts/train_movi_scene_generator_p5b.py \
+            --checkpoint "$CHECKPOINT" \
+            --output-dir ./p5b_output \
+            --train-clips "\${{ inputs.train_clips }}" \
+            --validation-clips "\${{ inputs.validation_clips }}" \
+            --test-clips "\${{ inputs.test_clips }}" \
+            --epochs "\${{ inputs.epochs }}"
+      - name: Upload P5-B results and checkpoint
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: buorin-phase-5-p5b-text-pilot
+          path: p5b_output/
+          if-no-files-found: warn
+          retention-days: 14
