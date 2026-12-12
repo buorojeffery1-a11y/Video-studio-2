@@ -40,10 +40,10 @@ def build_object_attribute_maps(
         raise ValueError("segmentation must be a 2-D integer ID map")
     if not isinstance(instances, Mapping):
         raise ValueError("instances must be a mapping of per-object metadata")
-    if set(FIELDS) - set(instances):
-        raise ValueError(f"instances must contain fields {FIELDS}")
+    if "color" not in instances or set(FIELDS) - set(instances):
+        raise ValueError(f"instances must contain color and fields {FIELDS}")
 
-    colors = np.asarray(instances.get("color"), dtype=np.float32)
+    colors = np.asarray(instances["color"], dtype=np.float32)
     if colors.ndim != 2 or colors.shape[1] != 3:
         raise ValueError("color metadata must have shape (objects, 3)")
     if not np.isfinite(colors).all() or np.any(colors < -1e-4) or np.any(colors > 1.0001):
@@ -69,7 +69,7 @@ def build_object_attribute_maps(
     cursor = 3
     for field in FIELDS:
         offsets[field] = cursor
-        cursor += len(vocab_lists[field]) + 1  # final channel is unknown
+        cursor += len(vocab_lists[field]) + 1
 
     output = np.zeros((*seg.shape, cursor), dtype=np.float32)
     for object_id in ids:
@@ -91,11 +91,10 @@ def permute_object_metadata(
     object_ids: Sequence[int],
     donor_order: Sequence[int],
 ) -> dict[str, np.ndarray]:
-    """Return copied metadata with selected object rows assigned donor rows.
+    """Return copied colour/category metadata with selected rows reassigned.
 
     donor_order is a permutation of object_ids. Geometry and segmentation are
-    deliberately not accepted here, making it harder to accidentally shuffle
-    the masks together with their descriptors.
+    deliberately not accepted here, so this control cannot shuffle masks.
     """
     ids = [int(value) for value in object_ids]
     donors = [int(value) for value in donor_order]
@@ -103,15 +102,22 @@ def permute_object_metadata(
         raise ValueError("at least two object IDs are required for a swap control")
     if len(ids) != len(set(ids)) or set(ids) != set(donors) or len(donors) != len(set(donors)):
         raise ValueError("donor_order must be a permutation of object_ids")
-    if set(FIELDS) - set(instances) or "color" not in instances:
-        raise ValueError("instances must contain color and all category fields")
+    required = ("color", *FIELDS)
+    if set(required) - set(instances):
+        raise ValueError(f"instances must contain {required}")
 
-    copied = {key: np.array(value, copy=True) for key, value in instances.items()}
-    row_count = len(np.asarray(copied["color"]))
+    copied = {key: np.array(instances[key], copy=True) for key in required}
+    colors = np.asarray(copied["color"])
+    if colors.ndim != 2 or colors.shape[1] != 3:
+        raise ValueError("color metadata must have shape (objects, 3)")
+    row_count = len(colors)
+    if any(np.asarray(copied[field]).ndim != 1 or len(copied[field]) != row_count for field in FIELDS):
+        raise ValueError("all category metadata must be 1-D and match color row count")
     if any(value <= 0 or value > row_count for value in ids):
         raise ValueError("object ID has no matching instances[ID - 1] row")
+
     original = {key: np.array(value, copy=True) for key, value in copied.items()}
     for recipient_id, donor_id in zip(ids, donors):
-        for key in ("color", *FIELDS):
+        for key in required:
             copied[key][recipient_id - 1] = original[key][donor_id - 1]
     return copied
