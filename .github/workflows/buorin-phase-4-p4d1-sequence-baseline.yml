@@ -1,0 +1,45 @@
+name: BUORIN Phase 4 P4-D1 — Inference-Only Sequence Baseline
+on:
+  workflow_dispatch:
+    inputs:
+      clips:
+        description: "Number of audited held-out clips (1-4)"
+        required: true
+        default: "4"
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install CPU inference dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy pillow tensorflow-cpu==2.18.0 tensorflow-datasets==4.9.7 tensorflow-metadata==1.15.0 protobuf==4.25.3
+      - name: Download frozen P4-C5 seed 20261231 checkpoint
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 48873035385 --repo buorojeffery1-a11y/Video-studio-2 --name p4c5-ssim_detail-seed-20261231 --dir ./p4c5_artifact
+          test -s ./p4c5_artifact/best_model.keras
+      - name: Compile inference script
+        run: python -m py_compile buoron/scripts/run_movi_sequence_p4d1.py
+      - name: Generate four held-out sequences and evaluate
+        run: |
+          python buoron/scripts/run_movi_sequence_p4d1.py --checkpoint ./p4c5_artifact/best_model.keras --output-dir ./p4d1_output --clips "${{ inputs.clips }}" --train-clips 256 --seed 20261231
+      - name: Upload sequence outputs and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: buorin-phase-4-p4d1-sequence-baseline
+          path: p4d1_output/
+          if-no-files-found: warn
+          retention-days: 14
