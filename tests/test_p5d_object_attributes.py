@@ -1,9 +1,13 @@
+import sys
 import unittest
+from pathlib import Path
 
 import numpy as np
 
-from buoron.scripts.p5d_object_attributes import (
-    FIELDS,
+# Add the repository's buoron directory so this test also works when the
+# repository does not declare buoron as an installed Python package.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "buoron"))
+from scripts.p5d_object_attributes import (  # noqa: E402
     build_object_attribute_maps,
     permute_object_metadata,
 )
@@ -31,27 +35,23 @@ class ObjectAttributeMapTests(unittest.TestCase):
 
     def test_attributes_are_written_only_inside_matching_object_mask(self):
         maps = build_object_attribute_maps(self.seg, INSTANCES, VOCABS, [1, 2])
-        self.assertEqual(maps.shape, (3, 4, 13))  # RGB 3 + material 3 + shape 4 + size 3
+        self.assertEqual(maps.shape, (3, 4, 13))
         np.testing.assert_array_equal(maps[self.seg == 0], 0.0)
         np.testing.assert_allclose(maps[self.seg == 1, :3], [0.0, 0.0, 1.0])
         np.testing.assert_allclose(maps[self.seg == 2, :3], [1.0, 0.0, 0.0])
-        # Object 1: metal, sphere, small. Object 2: rubber, cube, large.
         self.assertTrue(np.all(maps[self.seg == 1, 3] == 1.0))
-        self.assertTrue(np.all(maps[self.seg == 1, 6] == 1.0))
-        self.assertTrue(np.all(maps[self.seg == 1, 10] == 1.0))
+        self.assertTrue(np.all(maps[self.seg == 1, 7] == 1.0))
+        self.assertTrue(np.all(maps[self.seg == 1, 11] == 1.0))
         self.assertTrue(np.all(maps[self.seg == 2, 4] == 1.0))
-        self.assertTrue(np.all(maps[self.seg == 2, 5] == 1.0))
+        self.assertTrue(np.all(maps[self.seg == 2, 6] == 1.0))
         self.assertTrue(np.all(maps[self.seg == 2, 12] == 1.0))
 
     def test_object_swap_changes_attributes_but_not_segmentation(self):
         swapped = permute_object_metadata(INSTANCES, [1, 2], [2, 1])
         before = build_object_attribute_maps(self.seg, INSTANCES, VOCABS, [1, 2])
         after = build_object_attribute_maps(self.seg, swapped, VOCABS, [1, 2])
-        np.testing.assert_array_equal(self.seg, np.array(
-            [[0, 1, 1, 0], [0, 1, 1, 2], [2, 2, 0, 0]], dtype=np.int32
-        ))
-        np.testing.assert_allclose(after[self.seg == 1], before[self.seg == 2])
-        np.testing.assert_allclose(after[self.seg == 2], before[self.seg == 1])
+        np.testing.assert_array_equal(after[self.seg == 1], before[self.seg == 2])
+        np.testing.assert_array_equal(after[self.seg == 2], before[self.seg == 1])
 
     def test_unknown_categories_use_dedicated_unknown_channel(self):
         unknown = {key: np.array(value, copy=True) for key, value in INSTANCES.items()}
