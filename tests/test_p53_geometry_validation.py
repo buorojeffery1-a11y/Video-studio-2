@@ -14,7 +14,7 @@ def _archive(path, *, bad_shape=False, empty=False):
     normal[..., 2] = 65535
     coords = np.zeros((t, h, w, 3), dtype=np.uint16)
     coords[..., 0] = np.arange(w, dtype=np.uint16)[None, None, :] * 65535 // max(1, w - 1)
-    # With a [-2, 2] decoder range, the uint16 midpoint encodes ~zero flow.
+    # For a symmetric [-2, 2] metadata range, uint16 midpoint decodes to ~0.
     flow = np.full((t, h, w, 2), 32768, dtype=np.uint16)
     arrays = dict(video=np.zeros((t, h, w, 3), dtype=np.uint8), depth=depth,
                   normal=normal, object_coordinates=coords, forward_flow=flow,
