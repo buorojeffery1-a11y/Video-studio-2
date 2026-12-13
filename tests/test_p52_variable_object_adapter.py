@@ -108,3 +108,25 @@ def test_rejects_non_finite_values_inside_ragged_instance_metadata():
         assert "non-finite" in str(exc)
     else:
         raise AssertionError("Expected nested non-finite values to fail")
+
+
+
+def test_finite_check_handles_deeply_nested_metadata_without_recursion_error():
+    nested = 1.25
+    for _ in range(2500):
+        nested = [nested]
+    mod.assert_finite(nested, "deep")
+
+
+def test_finite_check_handles_cyclic_metadata_and_still_checks_values():
+    cyclic = []
+    cyclic.append(cyclic)
+    cyclic.append({"safe": 1.0})
+    mod.assert_finite(cyclic, "cycle")
+    cyclic.append(float("nan"))
+    try:
+        mod.assert_finite(cyclic, "cycle")
+    except ValueError as exc:
+        assert "non-finite" in str(exc)
+    else:
+        raise AssertionError("Expected non-finite cyclic metadata to fail")
