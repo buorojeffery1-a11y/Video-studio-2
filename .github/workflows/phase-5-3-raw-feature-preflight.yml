@@ -1,0 +1,33 @@
+name: Phase 5.3 MOVi-C/E Raw Feature Preflight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  raw-feature-preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install CPU-only audit dependencies
+        run: python -m pip install --upgrade pip pytest numpy tensorflow-datasets
+      - name: Run preflight unit tests
+        run: python -m pytest -q tests/test_p53_raw_feature_preflight.py
+      - name: Inspect raw MOVi-C/E feature encodings
+        run: |
+          python research/p53_raw_feature_preflight.py \
+            --samples-per-split 1 \
+            --output-dir artifacts/p53-preflight
+      - name: Upload read-only preflight report
+        uses: actions/upload-artifact@v4
+        with:
+          name: p53-movi-ce-raw-feature-preflight
+          path: artifacts/p53-preflight/p53_raw_feature_preflight.json
+          retention-days: 14
