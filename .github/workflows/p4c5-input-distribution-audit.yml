@@ -1,0 +1,40 @@
+name: P4-C5 Training Input Distribution Audit
+
+on:
+  workflow_dispatch:
+    inputs:
+      clips:
+        description: Number of original MOVi-A training clips to inspect (maximum 256)
+        required: true
+        default: "256"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install the original P4-C5 CPU data stack
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy==2.0.2 Pillow tensorflow-cpu==2.18.0 keras==3.6.0 tensorflow-datasets==4.9.7 tensorflow-metadata==1.15.0 protobuf==4.25.3
+      - name: Audit the original training input distribution (no training)
+        run: |
+          python research/p4c5_input_distribution_audit.py \
+            --clips "${{ inputs.clips }}" \
+            --output p4c5-input-distribution.json
+      - name: Upload distribution report
+        uses: actions/upload-artifact@v4
+        with:
+          name: p4c5-training-input-distribution
+          path: p4c5-input-distribution.json
+          if-no-files-found: error
+          retention-days: 14
