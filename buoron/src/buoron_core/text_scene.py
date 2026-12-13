@@ -1,4 +1,4 @@
-"""Small deterministic text-to-scene renderer for CPU-only pipeline tests.
+"""Deterministic text-to-scene renderer for CPU-only pipeline tests.
 
 This is a procedural prototype, not a learned text-to-video model.
 """
@@ -8,7 +8,6 @@ from dataclasses import asdict, dataclass
 import json
 import re
 from pathlib import Path
-from typing import Iterable
 
 from PIL import Image, ImageDraw
 
@@ -23,8 +22,8 @@ PALETTE = {
 OBJECTS = ("ball", "sun", "moon", "car", "person", "cat", "dog",
            "tree", "house", "cloud", "star", "bird")
 BACKGROUND = {
-    "blue sky": (145, 205, 245), "night sky": (18, 25, 55),
-    "sunset": (245, 155, 105), "green field": (125, 185, 105),
+    "sunset": (245, 155, 105), "night sky": (18, 25, 55),
+    "blue sky": (145, 205, 245), "green field": (125, 185, 105),
     "white background": (248, 248, 248), "black background": (18, 18, 22),
 }
 
@@ -59,6 +58,32 @@ class Scene:
         Path(path).write_text(json.dumps(self.to_dict(), indent=2), encoding="utf-8")
 
 
+def _motion_from_prompt(text: str) -> str:
+    if "bounce" in text or "bouncing" in text:
+        if "vertical" in text or "up and down" in text:
+            return "bounce_vertical"
+        return "bounce_horizontal"
+    if "diagonal" in text or "diagonally" in text:
+        if "up" in text:
+            return "diagonal_up"
+        return "diagonal_down"
+    if ("top to bottom" in text or "downward" in text
+            or "moving down" in text or "moves down" in text):
+        return "top_to_bottom"
+    if ("bottom to top" in text or "upward" in text
+            or "moving up" in text or "moves up" in text):
+        return "bottom_to_top"
+    if ("left to right" in text or "moves right" in text
+            or "moving right" in text):
+        return "left_to_right"
+    if ("right to left" in text or "moves left" in text
+            or "moving left" in text):
+        return "right_to_left"
+    if any(word in text for word in ("moving", "moves", "rolling", "flying")):
+        return "left_to_right"
+    return "none"
+
+
 def parse_prompt(prompt: str, width: int = 128, height: int = 128) -> Scene:
     """Parse a deliberately small, explicit English prompt vocabulary."""
     if not isinstance(prompt, str) or not prompt.strip():
@@ -72,17 +97,8 @@ def parse_prompt(prompt: str, width: int = 128, height: int = 128) -> Scene:
         if phrase in text:
             background = rgb
             break
-    if "blue sky" in text and "sunset" not in text:
-        background = BACKGROUND["blue sky"]
 
-    direction = "none"
-    if "left to right" in text or "moves right" in text or "moving right" in text:
-        direction = "left_to_right"
-    elif "right to left" in text or "moves left" in text or "moving left" in text:
-        direction = "right_to_left"
-    elif "moving" in text or "moves" in text or "rolling" in text or "flying" in text:
-        direction = "left_to_right"
-
+    direction = _motion_from_prompt(text)
     matches = []
     pattern = re.compile(
         r"\b(?:(red|blue|green|yellow|orange|purple|pink|white|black|brown|gray|grey)\s+)?"
@@ -124,6 +140,32 @@ def parse_prompt(prompt: str, width: int = 128, height: int = 128) -> Scene:
         ))
     return Scene(prompt=prompt.strip(), width=width, height=height,
                  background=background, objects=objects)
+
+
+def object_position(item: SceneObject, frame_index: int,
+                    frame_count: int) -> tuple[float, float]:
+    """Return a moving object's normalized (x, y) position for one frame."""
+    if frame_count < 1 or not 0 <= frame_index < frame_count:
+        raise ValueError("frame_index must be inside a positive frame_count")
+    progress = frame_index / max(1, frame_count - 1)
+    x, y = item.x, item.y
+    if item.motion == "left_to_right":
+        x = 0.10 + 0.80 * progress
+    elif item.motion == "right_to_left":
+        x = 0.90 - 0.80 * progress
+    elif item.motion == "top_to_bottom":
+        y = 0.10 + 0.80 * progress
+    elif item.motion == "bottom_to_top":
+        y = 0.90 - 0.80 * progress
+    elif item.motion == "diagonal_down":
+        x, y = 0.10 + 0.80 * progress, 0.10 + 0.80 * progress
+    elif item.motion == "diagonal_up":
+        x, y = 0.10 + 0.80 * progress, 0.90 - 0.80 * progress
+    elif item.motion == "bounce_horizontal":
+        x = 0.10 + 0.80 * (1.0 - abs(2.0 * progress - 1.0))
+    elif item.motion == "bounce_vertical":
+        y = 0.10 + 0.80 * (1.0 - abs(2.0 * progress - 1.0))
+    return x, y
 
 
 def _draw_object(draw: ImageDraw.ImageDraw, item: SceneObject,
@@ -173,14 +215,9 @@ def render_frame(scene: Scene, frame_index: int = 0, frame_count: int = 24) -> I
     image = Image.new("RGB", (scene.width, scene.height), scene.background)
     draw = ImageDraw.Draw(image)
     for item in scene.objects:
-        progress = frame_index / max(1, frame_count - 1)
-        x = item.x
-        if item.motion == "left_to_right":
-            x = 0.10 + 0.80 * progress
-        elif item.motion == "right_to_left":
-            x = 0.90 - 0.80 * progress
+        x, y = object_position(item, frame_index, frame_count)
         _draw_object(draw, item, int(x * scene.width),
-                     int(item.y * scene.height), min(scene.width, scene.height))
+                     int(y * scene.height), min(scene.width, scene.height))
     return image
 
 
@@ -199,7 +236,6 @@ def export_mp4(scene: Scene, output_path: str | Path,
 
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
-    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
     process = imageio_ffmpeg.write_frames(
         str(output), (scene.width, scene.height), pix_fmt_in="rgb24",
         pix_fmt_out="yuv420p", fps=fps, codec="libx264",
