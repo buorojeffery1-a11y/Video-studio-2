@@ -3,7 +3,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-MODULE = Path(__file__).parent / "p53_variable_object_contract.py"
+MODULE = Path(__file__).resolve().parents[1] / "research" / "p53_variable_object_contract.py"
 spec = importlib.util.spec_from_file_location("p53_contract", MODULE)
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
