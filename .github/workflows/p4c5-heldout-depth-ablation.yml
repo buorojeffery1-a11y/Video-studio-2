@@ -1,0 +1,65 @@
+name: P4-C5 Held-Out Real-Depth Ablation
+
+on:
+  workflow_dispatch:
+    inputs:
+      test_clips:
+        description: Number of held-out MOVi-A validation clips (default 32)
+        required: true
+        default: "32"
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  depth-ablation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout frozen research branch
+        uses: actions/checkout@v4
+        with:
+          ref: research/p5c-film-conditioning
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install pinned CPU-only dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy==2.0.2 pillow tensorflow-cpu==2.18.0 keras==3.6.0 tensorflow-datasets==4.9.7 tensorflow-metadata==1.15.0 protobuf==4.25.3
+
+      - name: Download existing frozen P4-C5 checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: p4c5-ssim_detail-seed-20261231
+          path: checkpoint
+          repository: ${{ github.repository }}
+          run-id: "48873035385"
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify checkpoint and run real-depth ablation
+        env:
+          TF_CPP_MIN_LOG_LEVEL: "2"
+          TF_NUM_INTRAOP_THREADS: "2"
+          TF_NUM_INTEROP_THREADS: "2"
+        run: |
+          CHECKPOINT="$(find checkpoint -type f -name best_model.keras -print -quit)"
+          test -n "$CHECKPOINT"
+          python buoron/scripts/evaluate_p4c5_depth_ablation.py \
+            --checkpoint "$CHECKPOINT" \
+            --output-dir p4c5-depth-ablation \
+            --test-clips "${{ inputs.test_clips }}"
+
+      - name: Upload held-out depth ablation report
+        uses: actions/upload-artifact@v4
+        with:
+          name: p4c5-heldout-real-depth-ablation
+          path: p4c5-depth-ablation/depth_ablation_results.json
+          if-no-files-found: error
+          retention-days: 30
