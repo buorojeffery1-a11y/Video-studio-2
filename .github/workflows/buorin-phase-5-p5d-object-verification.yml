@@ -1,6 +1,15 @@
 name: BUORIN Phase 5 P5-D Object Attribute Verification
 
 on:
+  push:
+    branches:
+      - research/p5c-film-conditioning
+    paths:
+      - ".github/workflows/buorin-phase-5-p5d-object-verification.yml"
+      - "buoron/scripts/p5d_object_attributes.py"
+      - "buoron/scripts/p5d_data_pipeline.py"
+      - "tests/test_p5d_object_attributes.py"
+      - "tests/test_p5d_data_pipeline.py"
   workflow_dispatch:
 
 permissions:
@@ -20,6 +29,6 @@ jobs:
       - name: Install test dependency
         run: python -m pip install --disable-pip-version-check numpy==2.0.2
       - name: Compile P5-D source and tests
-        run: python -m py_compile buoron/scripts/p5d_object_attributes.py tests/test_p5d_object_attributes.py
+        run: python -m py_compile buoron/scripts/p5d_object_attributes.py buoron/scripts/p5d_data_pipeline.py tests/test_p5d_object_attributes.py tests/test_p5d_data_pipeline.py
       - name: Run P5-D object-alignment tests
-        run: python -m unittest discover -s tests -p "test_p5d_object_attributes.py" -v
+        run: python -m unittest discover -s tests -p "test_p5d_*.py" -v
