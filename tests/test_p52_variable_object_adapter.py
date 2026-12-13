@@ -64,3 +64,47 @@ def test_rejects_non_finite_numeric_metadata():
         assert "non-finite" in str(exc)
     else:
         raise AssertionError("Expected non-finite values to fail")
+
+
+def test_preserves_unlisted_ragged_and_nested_instance_fields():
+    sample = fixture(3)
+    boxes = np.empty((3,), dtype=object)
+    frames = np.empty((3,), dtype=object)
+    extra = np.empty((3,), dtype=object)
+    boxes[0] = np.array([[0, 1, 2, 3]], dtype=np.float32)
+    boxes[1] = np.array([[1, 2, 3, 4], [2, 3, 4, 5]], dtype=np.float32)
+    boxes[2] = np.empty((0, 4), dtype=np.float32)
+    frames[0] = np.array([0], dtype=np.int32)
+    frames[1] = np.array([0, 1], dtype=np.int32)
+    frames[2] = np.array([], dtype=np.int32)
+    extra[0] = {"track": [1, 2], "label": b"alpha"}
+    extra[1] = {"track": [3], "label": b"beta"}
+    extra[2] = {"track": [], "label": b"gamma"}
+    sample["instances"]["bboxes"] = boxes
+    sample["instances"]["bbox_frames"] = frames
+    sample["instances"]["custom_nested"] = extra
+
+    arrays, summary = mod.adapt_sample(sample)
+    rows = summary["object_table"]
+    assert rows[0]["bboxes"] == [[0.0, 1.0, 2.0, 3.0]]
+    assert rows[1]["bboxes"] == [[1.0, 2.0, 3.0, 4.0], [2.0, 3.0, 4.0, 5.0]]
+    assert rows[2]["bboxes"] == []
+    assert rows[0]["bbox_frames"] == [0]
+    assert rows[1]["custom_nested"] == {"track": [3], "label": "beta"}
+    assert "bboxes" in summary["instance_field_schema"]
+    assert summary["instance_field_schema"]["bboxes"]["storage"] == "json_object_table"
+    assert "instances__positions" in arrays
+    assert "instances__bboxes" not in arrays
+
+def test_rejects_non_finite_values_inside_ragged_instance_metadata():
+    sample = fixture(2)
+    ragged = np.empty((2,), dtype=object)
+    ragged[0] = np.array([0.0, np.nan], dtype=np.float32)
+    ragged[1] = np.array([1.0], dtype=np.float32)
+    sample["instances"]["ragged_values"] = ragged
+    try:
+        mod.adapt_sample(sample)
+    except ValueError as exc:
+        assert "non-finite" in str(exc)
+    else:
+        raise AssertionError("Expected nested non-finite values to fail")

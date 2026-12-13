@@ -15,36 +15,64 @@ OBJECT_FIELDS = ("asset_id", "category", "scale", "positions", "quaternions",
                  "mass", "friction", "restitution", "image_positions", "bboxes_3d")
 
 def scalar(v):
-    a = np.asarray(v)
-    if a.size != 1:
-        return None
-    x = a.reshape(()).item()
-    if isinstance(x, bytes):
-        return x.decode("utf-8", "replace")
-    if isinstance(x, np.generic):
-        return x.item()
-    return x
+    if isinstance(v, bytes):
+        return v.decode("utf-8", "replace")
+    if isinstance(v, np.generic):
+        return v.item()
+    if isinstance(v, np.ndarray) and v.ndim == 0:
+        return scalar(v.item())
+    return v
+
+def safe_array(v):
+    try:
+        return np.asarray(v)
+    except (TypeError, ValueError):
+        return np.asarray(v, dtype=object)
 
 def json_value(v):
-    a = np.asarray(v)
-    if a.ndim == 0:
-        return scalar(a)
-    if a.dtype.kind in "SU":
-        return [scalar(x) for x in a]
-    if a.dtype.kind == "b":
-        return a.tolist()
-    if a.dtype.kind in "iuf":
-        return a.tolist()
+    """Convert nested/ragged source metadata to JSON without dropping values."""
+    if isinstance(v, dict):
+        return {str(k): json_value(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [json_value(x) for x in v]
+    if isinstance(v, np.ndarray):
+        if v.ndim == 0:
+            return json_value(v.item())
+        return json_value(v.tolist())
+    if isinstance(v, np.generic):
+        return json_value(v.item())
+    if isinstance(v, bytes):
+        return v.decode("utf-8", "replace")
+    if isinstance(v, (str, int, float, bool)) or v is None:
+        return v
     return str(v)
 
+def assert_finite(value, path):
+    """Reject non-finite numeric values, including values nested in ragged fields."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            assert_finite(item, f"{path}.{key}")
+        return
+    if isinstance(value, (list, tuple)):
+        for index, item in enumerate(value):
+            assert_finite(item, f"{path}[{index}]")
+        return
+    arr = safe_array(value)
+    if arr.dtype.kind in "iuf":
+        if not np.isfinite(arr).all():
+            raise ValueError(f"non-finite numeric values in {path}")
+    elif arr.dtype.kind == "O":
+        for index, item in enumerate(arr.reshape(-1)):
+            assert_finite(item, f"{path}[{index}]")
+
 def adapt_sample(sample):
-    """Preserve all object rows and original segmentation IDs; never truncate."""
+    """Preserve every instance field, including nested/ragged values, without truncation."""
     if not isinstance(sample, dict) or "instances" not in sample:
         raise ValueError("sample must contain an instances dictionary")
     inst = sample["instances"]
     if not isinstance(inst, dict) or "asset_id" not in inst:
         raise ValueError("instances.asset_id is required")
-    asset_ids = np.asarray(inst["asset_id"]).reshape(-1)
+    asset_ids = safe_array(inst["asset_id"]).reshape(-1)
     n = len(asset_ids)
     if n < 1:
         raise ValueError("clip has no object metadata")
@@ -60,34 +88,43 @@ def adapt_sample(sample):
         raise ValueError(f"segmentation ID outside background/instance range 0..{n}")
     if "video" not in sample or len(np.asarray(sample["video"])) != len(seg):
         raise ValueError("video and segmentation frame counts differ")
+
     object_rows = []
-    for i in range(n):
-        row = {"instance_id": i + 1}
-        for field in OBJECT_FIELDS:
-            if field not in inst:
-                continue
-            arr = np.asarray(inst[field])
-            if arr.ndim == 0 or arr.shape[0] != n:
-                raise ValueError(f"instances.{field} first dimension does not match {n}")
-            row[field] = json_value(arr[i])
-        object_rows.append(row)
+    instance_field_schema = {}
     arrays = {}
+    for field, value in inst.items():
+        arr = safe_array(value)
+        if arr.ndim == 0 or arr.shape[0] != n:
+            raise ValueError(f"instances.{field} first dimension does not match {n}")
+        assert_finite(value, f"instances.{field}")
+        instance_field_schema[field] = {
+            "source_dtype": str(arr.dtype),
+            "source_shape": list(arr.shape),
+            "per_object_shape": list(arr.shape[1:]) if arr.dtype.kind != "O" else None,
+            "storage": "npz" if arr.dtype.kind in "biufSU" else "json_object_table",
+        }
+        if arr.dtype.kind in "biufSU":
+            arrays[f"instances__{field}"] = arr
+        for i in range(n):
+            if len(object_rows) <= i:
+                object_rows.append({"instance_id": i + 1})
+            object_rows[i][field] = json_value(arr[i])
+
     def walk(prefix, value):
         if isinstance(value, dict):
             for k, v in value.items():
                 walk(f"{prefix}__{k}" if prefix else str(k), v)
             return
-        a = np.asarray(value)
+        a = safe_array(value)
         if a.dtype.kind in "biufSU":
             arrays[prefix] = a
+        elif a.dtype.kind == "O":
+            assert_finite(value, prefix)
+
     for k, v in sample.items():
-        if k == "instances":
-            for field, value in inst.items():
-                a = np.asarray(value)
-                if a.dtype.kind in "biufSU":
-                    arrays[f"instances__{field}"] = a
-        else:
+        if k != "instances":
             walk(k, v)
+
     missing_core = [k for k in CORE if k not in sample]
     frame_count = int(len(seg))
     if "metadata" in sample:
@@ -97,6 +134,7 @@ def adapt_sample(sample):
         meta_objects = scalar(sample["metadata"].get("num_instances", n))
         if meta_objects is not None and int(meta_objects) != n:
             raise ValueError("metadata.num_instances does not match instances")
+
     finite_checks = {}
     for k, a in arrays.items():
         if a.dtype.kind in "iuf":
@@ -109,6 +147,7 @@ def adapt_sample(sample):
         "unrepresented_object_rows": sorted(set(range(1, n + 1)) - set(ids.tolist())),
         "missing_core_fields": missing_core,
         "object_table": object_rows,
+        "instance_field_schema": instance_field_schema,
         "array_shapes": {k: list(v.shape) for k, v in arrays.items()},
         "numeric_arrays_all_finite": all(finite_checks.values()),
         "finite_array_count": len(finite_checks),
