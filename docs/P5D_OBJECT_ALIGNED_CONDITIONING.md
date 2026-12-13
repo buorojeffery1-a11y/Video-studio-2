@@ -1,50 +1,33 @@
-# P5-D — Object-Aligned Attribute Conditioning (Design + Data Verification)
+# P5-D — Object-Aligned Attribute Conditioning
 
-## Status
+## Scope and current interpretation
 
-**Design and deterministic data-preparation tests only. No training is authorized or started.** This phase is isolated on `research/p5c-film-conditioning`. The trusted P4-C5 checkpoint, its source, and the main branch remain unchanged.
+P4-C4 already constructs per-object colour, material, shape and size maps inside the matching segmentation mask. P5-D must not describe that same representation as a new capability. The P5-D contribution at this stage is a controlled data-pipeline adapter that can produce correct, object-swapped, and zero-appearance inputs while holding geometry/depth fixed.
 
-## Why P5-C did not establish prompt following
+This is structured MOVi-A metadata conditioning, not free-form language understanding or general text-to-video.
 
-P5-C supplied one global 15-value multi-hot vector. It could say that a scene contains a small object, a blue object, and a sphere, but it could not say which attributes belong together or which object they describe. Meanwhile, its 25-channel scene input already contained object-aligned appearance maps. The matched and shuffled prompt results were consequently almost identical.
+## Data path
 
-## P5-D data representation
+1. Call the unchanged P4-B `prepare_clip` to obtain the 12 geometry/depth channels and RGB targets.
+2. Resize segmentation frames using the same P4-B resize helper.
+3. Select the most visible object IDs across the clip, matching P4-C4's deterministic frequency/tie-break rule.
+4. Build 13 appearance channels per frame: RGB (3), material one-hot plus unknown, shape one-hot plus unknown, size one-hot plus unknown.
+5. Concatenate geometry/depth (12) + appearance (13) = 25 channels, preserving P4-C5's expected input shape.
 
-Keep the original 12 geometry/depth channels unchanged:
+The training-only category vocabularies must be the exact vocabularies used to train P4-C5. The adapter does not derive or reorder vocabularies itself.
 
-- 10 instance-mask channels (one slot per selected object)
-- 1 normalized depth channel
-- 1 depth-validity channel
+## Experimental controls
 
-Build the appearance/conditioning maps from the structured attributes for each object, aligned to that object's segmentation mask. Preserve the established P4-C4/P4-C5 channel order:
+- `correct`: each object receives its own metadata.
+- `swapped`: metadata rows are permuted among selected object IDs; masks and geometry remain unchanged.
+- `zero`: appearance channels are zeroed; this is an out-of-distribution ablation for P4-C5 and not a fair standalone baseline.
 
-1. RGB colour: 3 channels
-2. Material: one channel per training vocabulary value plus an unknown channel
-3. Shape: one channel per training vocabulary value plus an unknown channel
-4. Size: one channel per training vocabulary value plus an unknown channel
+The object-swap control is the important binding check. It tests whether descriptors stay attached to their intended segmentation IDs, but an evaluation result alone would establish sensitivity to structured metadata—not natural-language prompt understanding.
 
-For every selected segmentation ID `oid`, its metadata row is `instances[oid - 1]`. Write that object's colour and one-hot category values only inside pixels where the resized segmentation equals `oid`. Background and unselected objects remain zero in these appearance maps.
+## Verification completed
 
-The expected P4-C5 input is still 25 channels (12 geometry/depth + 13 appearance). The implementation must assert this when using the P4-C5 vocabulary; it must not silently reorder or resize channels.
+Pure NumPy tests verify the 25-channel layout, preservation of the 12 geometry/depth channels, fixed masks under object swaps, zero-appearance control, and compatibility with the original dataset preparation return signature. No TensorFlow model is loaded, no data is downloaded, and no training is started.
 
-## Controls that must be tested
+## Remaining design gate
 
-All controls keep the same segmentation masks and geometry/depth channels fixed:
-
-- **Correct attributes:** each object's own descriptor is rasterized inside its own mask.
-- **Object-swapped attributes:** descriptors are permuted between object IDs while masks remain fixed. This directly tests whether object-to-attribute binding matters.
-- **Zero attributes:** appearance maps are zeroed as a stress/control condition. Because P4-C5 was trained with appearance channels, this is an out-of-distribution ablation and must not be treated as a fair baseline by itself.
-
-Use held-out scenes and report per-scene results. Do not shuffle whole clips as a substitute for object-level swaps. Ensure test scenes contain at least two visible objects with distinct descriptors; otherwise the swap control is uninformative.
-
-## Verification gates before any model experiment
-
-1. Unit tests prove each object's maps occupy only its own mask.
-2. Unit tests prove swapping descriptors swaps the attribute maps without changing segmentation.
-3. Unit tests cover unknown categories, invalid IDs, mismatched metadata lengths, malformed RGB values, and shape/channel counts.
-4. A data-only verification run confirms 12 + 13 = 25 channels and no changes to the checkpoint hash.
-5. Only after those gates pass should a separate proposal define a frozen-checkpoint evaluation. Any training or fine-tuning requires fresh, explicit approval.
-
-## Scope and limitations
-
-This is structured per-object attribute conditioning for synthetic MOVi-A scenes, not unrestricted natural-language understanding, arbitrary photographs, reference-image conditioning, or general-purpose text-to-video. A later natural-language layer would need to parse user instructions into object-specific descriptors and resolve object references; that is not part of this phase.
+Before model evaluation, run this adapter against actual MOVi-A examples with the exact P4-C5 training vocabularies and compare the correct-mode tensor to P4-C4's original `prepare_with_appearance` output byte-for-byte or within an explicitly justified floating-point tolerance. Only then propose a separate, held-out inference experiment. Any training or fine-tuning needs fresh explicit approval.
