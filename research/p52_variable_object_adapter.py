@@ -89,26 +89,32 @@ def adapt_sample(sample):
     if "video" not in sample or len(np.asarray(sample["video"])) != len(seg):
         raise ValueError("video and segmentation frame counts differ")
 
-    object_rows = []
+    object_rows = [{"instance_id": i + 1} for i in range(n)]
     instance_field_schema = {}
+    unaligned_instance_metadata = {}
     arrays = {}
     for field, value in inst.items():
         arr = safe_array(value)
-        if arr.ndim == 0 or arr.shape[0] != n:
-            raise ValueError(f"instances.{field} first dimension does not match {n}")
         assert_finite(value, f"instances.{field}")
+        row_aligned = arr.ndim > 0 and arr.shape[0] == n
+        if arr.dtype.kind in "biufSU":
+            arrays[f"instances__{field}"] = arr
+            storage = "npz" if row_aligned else "npz_unaligned_instance_metadata"
+        else:
+            storage = "json_object_table" if row_aligned else "json_unaligned_instance_metadata"
         instance_field_schema[field] = {
             "source_dtype": str(arr.dtype),
             "source_shape": list(arr.shape),
-            "per_object_shape": list(arr.shape[1:]) if arr.dtype.kind != "O" else None,
-            "storage": "npz" if arr.dtype.kind in "biufSU" else "json_object_table",
+            "per_object_shape": list(arr.shape[1:]) if row_aligned and arr.dtype.kind != "O" else None,
+            "row_aligned_to_asset_id": bool(row_aligned),
+            "storage": storage,
         }
-        if arr.dtype.kind in "biufSU":
-            arrays[f"instances__{field}"] = arr
-        for i in range(n):
-            if len(object_rows) <= i:
-                object_rows.append({"instance_id": i + 1})
-            object_rows[i][field] = json_value(arr[i])
+        if row_aligned:
+            for i in range(n):
+                object_rows[i][field] = json_value(arr[i])
+        else:
+            # Preserve source data as a whole; do not guess how it maps to object rows.
+            unaligned_instance_metadata[field] = json_value(value)
 
     def walk(prefix, value):
         if isinstance(value, dict):
@@ -148,6 +154,7 @@ def adapt_sample(sample):
         "missing_core_fields": missing_core,
         "object_table": object_rows,
         "instance_field_schema": instance_field_schema,
+        "unaligned_instance_metadata": unaligned_instance_metadata,
         "array_shapes": {k: list(v.shape) for k, v in arrays.items()},
         "numeric_arrays_all_finite": all(finite_checks.values()),
         "finite_array_count": len(finite_checks),
