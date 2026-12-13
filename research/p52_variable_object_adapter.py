@@ -48,22 +48,36 @@ def json_value(v):
     return str(v)
 
 def assert_finite(value, path):
-    """Reject non-finite numeric values, including values nested in ragged fields."""
-    if isinstance(value, dict):
-        for key, item in value.items():
-            assert_finite(item, f"{path}.{key}")
-        return
-    if isinstance(value, (list, tuple)):
-        for index, item in enumerate(value):
-            assert_finite(item, f"{path}[{index}]")
-        return
-    arr = safe_array(value)
-    if arr.dtype.kind in "iuf":
-        if not np.isfinite(arr).all():
-            raise ValueError(f"non-finite numeric values in {path}")
-    elif arr.dtype.kind == "O":
-        for index, item in enumerate(arr.reshape(-1)):
-            assert_finite(item, f"{path}[{index}]")
+    """Iteratively reject non-finite numbers in nested/ragged values."""
+    pending = [(value, path)]
+    visited = set()
+    while pending:
+        current, current_path = pending.pop()
+        if isinstance(current, dict):
+            identity = id(current)
+            if identity in visited:
+                continue
+            visited.add(identity)
+            pending.extend((item, f"{current_path}.{key}") for key, item in current.items())
+            continue
+        if isinstance(current, (list, tuple)):
+            identity = id(current)
+            if identity in visited:
+                continue
+            visited.add(identity)
+            pending.extend((item, f"{current_path}[{index}]") for index, item in enumerate(current))
+            continue
+        arr = safe_array(current)
+        if arr.dtype.kind in "iuf":
+            if not np.isfinite(arr).all():
+                raise ValueError(f"non-finite numeric values in {current_path}")
+        elif arr.dtype.kind == "O":
+            identity = id(arr)
+            if identity in visited:
+                continue
+            visited.add(identity)
+            pending.extend((item, f"{current_path}[{index}]") for index, item in enumerate(arr.reshape(-1)))
+
 
 def adapt_sample(sample):
     """Preserve every instance field, including nested/ragged values, without truncation."""
