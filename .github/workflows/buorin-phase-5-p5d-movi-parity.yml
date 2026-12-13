@@ -1,0 +1,67 @@
+name: BUORIN Phase 5 P5-D MOVi-A Data Parity
+
+on:
+  push:
+    branches:
+      - research/p5c-film-conditioning
+    paths:
+      - ".github/workflows/buorin-phase-5-p5d-movi-parity.yml"
+      - "buoron/scripts/verify_p5d_movi_parity.py"
+      - "buoron/scripts/p5d_data_pipeline.py"
+      - "buoron/scripts/p5d_object_attributes.py"
+      - "buoron/scripts/train_movi_scene_generator_p4c4.py"
+      - "buoron/scripts/train_movi_scene_generator_p4b.py"
+  workflow_dispatch:
+    inputs:
+      train_clips:
+        description: "Training clips used only to build category vocabularies"
+        required: true
+        default: "256"
+        type: string
+      sample_clips:
+        description: "Disjoint MOVi-A clips used for tensor parity"
+        required: true
+        default: "2"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify-real-data-parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out research branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install pinned CPU-only dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy==2.0.2 pillow tensorflow-cpu==2.18.0 keras==3.6.0 tensorflow-datasets==4.9.7 tensorflow-metadata==1.15.0 protobuf==4.25.3
+      - name: Compile parity verifier and pipeline
+        run: |
+          python -m py_compile buoron/scripts/verify_p5d_movi_parity.py
+          python -m py_compile buoron/scripts/p5d_data_pipeline.py buoron/scripts/p5d_object_attributes.py
+          python -m py_compile buoron/scripts/train_movi_scene_generator_p4c4.py
+      - name: Compare P5-D against original P4-C4 on held-out MOVi-A clips
+        env:
+          TF_CPP_MIN_LOG_LEVEL: "2"
+          TF_NUM_INTRAOP_THREADS: "2"
+          TF_NUM_INTEROP_THREADS: "2"
+        run: |
+          python buoron/scripts/verify_p5d_movi_parity.py \
+            --train-clips "${{ inputs.train_clips || '256' }}" \
+            --sample-clips "${{ inputs.sample_clips || '2' }}"
+      - name: Upload parity report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p5d-movi-a-data-parity
+          path: p5d_movi_parity.json
+          if-no-files-found: warn
+          retention-days: 30
