@@ -1,0 +1,49 @@
+name: CPU Text-to-Scene MP4 Prototype
+
+on:
+  push:
+    branches: [research/p5c-film-conditioning]
+    paths:
+      - "buoron/src/buoron_core/text_scene.py"
+      - "buoron/scripts/generate_text_scene.py"
+      - "tests/test_text_scene.py"
+      - ".github/workflows/cpu-text-scene.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cpu-scene-smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install lightweight CPU dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "Pillow>=10.0" "imageio-ffmpeg>=0.5" pytest
+      - name: Compile new scene engine
+        run: python -m py_compile buoron/src/buoron_core/text_scene.py buoron/scripts/generate_text_scene.py
+      - name: Run parser, rendering and MP4 tests
+        run: |
+          pytest -q tests/test_text_scene.py
+          python buoron/scripts/generate_text_scene.py \
+            --prompt "A red ball and a blue car moving left to right across a blue sky" \
+            --output /tmp/cpu-scene-demo.mp4 \
+            --scene-json /tmp/cpu-scene-demo.json \
+            --frames 12 --fps 6 --size 128
+          test -s /tmp/cpu-scene-demo.mp4
+          test -s /tmp/cpu-scene-demo.json
+      - name: Upload CPU scene demo
+        uses: actions/upload-artifact@v4
+        with:
+          name: cpu-text-scene-mp4-demo
+          path: |
+            /tmp/cpu-scene-demo.mp4
+            /tmp/cpu-scene-demo.json
+          retention-days: 14

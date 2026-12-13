@@ -1,10 +1,8 @@
-"""BUORON: an original, experimental mobile-first image-to-video research project."""
+"""Core modules for the CPU video research prototype."""
 
-__all__ = ["BuoronTinyMotion", "BuorinTinyMotionCompletion"]
+from .text_scene import Scene, SceneObject, export_mp4, parse_prompt, render_frame, render_frames
 
-def __getattr__(name):
-    # Keep pure-Python planning utilities importable without installing PyTorch.
-    if name in {"BuoronTinyMotion", "BuorinTinyMotionCompletion"}:
-        from . import model
-        return getattr(model, name)
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+__all__ = [
+    "Scene", "SceneObject", "parse_prompt", "render_frame",
+    "render_frames", "export_mp4",
+]
