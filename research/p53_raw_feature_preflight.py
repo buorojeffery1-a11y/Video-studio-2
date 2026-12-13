@@ -100,6 +100,19 @@ def _walk_numeric(prefix: str, value: Any, output: dict[str, Any]) -> None:
             output[prefix] = summarize_array(arr)
 
 
+def summarize_metadata_range(value: Any) -> dict[str, Any]:
+    """Record a raw two-endpoint metadata range without decoding feature data."""
+    arr = _array(value)
+    if arr is None:
+        return {"available": False, "valid": False, "reason": "missing or non-numeric range"}
+    finite = bool(np.isfinite(arr).all())
+    two_endpoints = arr.size == 2
+    ordered = bool(arr.reshape(-1)[0] <= arr.reshape(-1)[1]) if two_endpoints and finite else False
+    return {"available": True, "raw_value": arr.tolist(), "shape": list(arr.shape),
+            "dtype": str(arr.dtype), "finite": finite, "two_endpoints": two_endpoints,
+            "ordered_min_max": ordered, "valid": bool(finite and two_endpoints and ordered)}
+
+
 def inspect_sample(sample: dict[str, Any]) -> dict[str, Any]:
     instances = sample.get("instances")
     if not isinstance(instances, dict) or "asset_id" not in instances:
@@ -120,6 +133,11 @@ def inspect_sample(sample: dict[str, Any]) -> dict[str, Any]:
     frame_count = int(np.asarray(sample["segmentations"]).shape[0])
     metadata = sample.get("metadata", {})
     declared_frames = metadata.get("num_frames") if isinstance(metadata, dict) else None
+    range_keys = ("depth_range", "forward_flow_range", "backward_flow_range")
+    metadata_ranges = ({key: summarize_metadata_range(metadata.get(key)) for key in range_keys}
+                       if isinstance(metadata, dict) else
+                       {key: {"available": False, "valid": False, "reason": "metadata is not a mapping"}
+                        for key in range_keys})
     return {
         "frame_count": frame_count,
         "object_count": int(asset_ids.size),
@@ -129,6 +147,8 @@ def inspect_sample(sample: dict[str, Any]) -> dict[str, Any]:
             declared_frames is None or int(declared_frames) == frame_count
         ),
         "segmentation": seg,
+        "metadata_ranges": metadata_ranges,
+        "all_required_metadata_ranges_valid": all(x["valid"] for x in metadata_ranges.values()),
         "raw_fields": arrays,
         "camera_and_instance_numeric_fields": nested,
         "decoding_performed": False,
@@ -145,7 +165,7 @@ def main() -> None:
         parser.error("samples-per-split must be between 1 and 4")
     report: dict[str, Any] = {
         "status": "PASS",
-        "task": "read-only MOVi-C/E raw-feature preflight",
+        "task": "read-only MOVi-C/E raw-feature and metadata-range audit",
         "training_performed": False,
         "model_loaded_or_created": False,
         "optimizer_created": False,
@@ -185,6 +205,8 @@ def main() -> None:
         "PASS" if all(
             split.get("all_segmentation_ranges_valid", True)
             and split.get("all_frame_counts_match_metadata", True)
+            and all(sample.get("all_required_metadata_ranges_valid", False)
+                    for sample in split.get("samples", []))
             for ds in report["datasets"] for split in ds["splits"].values()
             if split.get("available")
         ) else "FAIL"

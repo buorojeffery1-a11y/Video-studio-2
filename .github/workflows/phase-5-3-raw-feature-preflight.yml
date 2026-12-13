@@ -1,4 +1,4 @@
-name: Phase 5.3.2 MOVi-C/E Raw Feature Encoding Audit
+name: Phase 5.3.3 MOVi-C/E Metadata Range Audit
 
 on:
   workflow_dispatch:
@@ -18,16 +18,16 @@ jobs:
           cache: pip
       - name: Install CPU-only audit dependencies
         run: python -m pip install --upgrade pip pytest numpy tensorflow-cpu tensorflow-datasets gcsfs
-      - name: Run preflight unit tests
+      - name: Run metadata-range audit unit tests
         run: python -m pytest -q tests/test_p53_raw_feature_preflight.py
-      - name: Inspect raw MOVi-C/E feature encodings
+      - name: Inspect MOVi-C/E raw feature and metadata encodings
         run: |
           python research/p53_raw_feature_preflight.py \
             --samples-per-split 4 \
-            --output-dir artifacts/p53-preflight
-      - name: Upload read-only preflight report
+            --output-dir artifacts/p53-metadata-range-audit
+      - name: Upload read-only metadata-range report
         uses: actions/upload-artifact@v4
         with:
-          name: p53-movi-ce-raw-feature-encoding-audit
-          path: artifacts/p53-preflight/p53_raw_feature_preflight.json
+          name: p53-movi-ce-metadata-range-audit
+          path: artifacts/p53-metadata-range-audit/p53_raw_feature_preflight.json
           retention-days: 14

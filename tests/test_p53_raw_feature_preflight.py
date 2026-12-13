@@ -19,7 +19,10 @@ def sample():
             "positions": np.zeros((2, 3, 3), dtype=np.float32),
         },
         "camera": {"positions": np.zeros((3, 3), dtype=np.float32)},
-        "metadata": {"num_frames": 3},
+        "metadata": {"num_frames": 3,
+                     "depth_range": np.array([0.1, 12.0], dtype=np.float32),
+                     "forward_flow_range": np.array([-4.0, 4.0], dtype=np.float32),
+                     "backward_flow_range": np.array([-3.5, 3.5], dtype=np.float32)},
     }
 
 
@@ -51,6 +54,9 @@ def test_inspection_does_not_decode_or_normalize():
     assert result["normalization_performed"] is False
     assert result["object_count"] == 2
     assert result["frame_count_matches_metadata"] is True
+    assert result["metadata_ranges"]["depth_range"]["raw_value"] == pytest.approx([0.1, 12.0])
+    assert result["metadata_ranges"]["forward_flow_range"]["raw_value"] == [-4.0, 4.0]
+    assert result["all_required_metadata_ranges_valid"] is True
 
 
 def test_nonfinite_values_are_reported_not_hidden():
@@ -61,3 +67,18 @@ def test_nonfinite_values_are_reported_not_hidden():
 def test_bad_segmentation_shape_rejected():
     with pytest.raises(ValueError):
         validate_segmentation(np.zeros((4, 4), dtype=np.uint8), 1)
+
+
+def test_missing_metadata_range_is_reported_and_fails_validation():
+    row = sample()
+    row["metadata"].pop("backward_flow_range")
+    result = inspect_sample(row)
+    assert result["metadata_ranges"]["backward_flow_range"]["available"] is False
+    assert result["all_required_metadata_ranges_valid"] is False
+
+
+def test_metadata_range_rejects_nonfinite_unordered_and_wrong_length():
+    from research.p53_raw_feature_preflight import summarize_metadata_range
+    assert summarize_metadata_range(np.array([0.0, np.nan]))["valid"] is False
+    assert summarize_metadata_range(np.array([3.0, 1.0]))["valid"] is False
+    assert summarize_metadata_range(np.array([1.0, 2.0, 3.0]))["valid"] is False
