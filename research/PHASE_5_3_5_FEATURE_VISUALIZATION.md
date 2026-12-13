@@ -6,9 +6,21 @@ Create aligned contact sheets showing each selected source video frame beside
 its decoded depth, surface normals, object coordinates, forward flow, and
 backward flow. This is a visual diagnostic step after Phase 5.3.4.
 
-## Input archive
+## Real-data sample workflow
 
-The utility accepts one clip exported as a NumPy `.npz` archive containing:
+The manual workflow
+`phase-5-3-5-movi-visual-samples.yml` reads one clip from the **validation**
+split of each public dataset (`movi_c/128x128` and `movi_e/128x128`). It
+exports only the selected clip's six arrays and renders up to six frames.
+It does not access the test split, train, load a model, or write checkpoints.
+
+The artifact includes the NPZ source sample, six-panel PNG contact sheets,
+per-clip metadata ranges, and JSON reports. Inspect the artifact before
+treating the visual results as validated.
+
+## Input archive format
+
+The standalone visualizer accepts one clip as a NumPy `.npz` archive:
 
 - `video`: uint8 [T,H,W,3]
 - `depth`: uint16 [T,H,W,1] or [T,H,W]
@@ -20,7 +32,7 @@ The utility accepts one clip exported as a NumPy `.npz` archive containing:
 Pass the clip's own metadata ranges on the command line. Do not substitute a
 dataset-wide range for the per-clip ranges audited in Phase 5.3.3.
 
-## Example
+## Standalone example
 
 ```bash
 python -m research.p53_feature_visualizer \
@@ -51,10 +63,10 @@ The script writes one six-panel PNG per selected frame plus
 ## Validation limits
 
 Unit tests use synthetic arrays and verify image creation, frame selection,
-shape alignment, dtype enforcement, and missing-input rejection. They do not
-yet constitute a visual review of real MOVi-C/E clips. The next validation
-step must export a small real clip with its own metadata ranges and inspect the
-resulting contact sheets.
+shape alignment, dtype enforcement, and missing-input rejection. The real-data
+workflow exports one validation clip per dataset; successful export alone
+does not prove the decoded maps are physically correct. Review the contact
+sheets for alignment, saturation, missing regions, and unexpected patterns.
 
 This is a CPU-only visualization utility. It does not load a model, train,
 fine-tune, or write checkpoints. Visual similarity is not proof of physically

@@ -1,0 +1,29 @@
+name: Phase 5.3.5 MOVi-C/E Real Feature Visual Samples
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export-and-visualize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU-only dataset and visualization dependencies
+        run: python -m pip install --upgrade pip numpy pillow tensorflow-cpu tensorflow-datasets gcsfs
+      - name: Run decoder and visualizer unit tests
+        run: python -m pip install pytest && python -m pytest -q tests/test_p53_feature_decoder.py tests/test_p53_feature_visualizer.py
+      - name: Export and visualize one validation clip per dataset
+        run: python -m research.p53_export_movi_visual_samples --output-dir artifacts/p53-real-feature-visuals --max-frames 6
+      - name: Upload real MOVi-C/E visual diagnostics
+        uses: actions/upload-artifact@v4
+        with:
+          name: p53-movi-ce-real-feature-visuals
+          path: artifacts/p53-real-feature-visuals/
+          retention-days: 14
