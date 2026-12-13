@@ -14,7 +14,8 @@ def _archive(path, *, bad_shape=False, empty=False):
     normal[..., 2] = 65535
     coords = np.zeros((t, h, w, 3), dtype=np.uint16)
     coords[..., 0] = np.arange(w, dtype=np.uint16)[None, None, :] * 65535 // max(1, w - 1)
-    flow = np.zeros((t, h, w, 2), dtype=np.uint16)
+    # With a [-2, 2] decoder range, the uint16 midpoint encodes ~zero flow.
+    flow = np.full((t, h, w, 2), 32768, dtype=np.uint16)
     arrays = dict(video=np.zeros((t, h, w, 3), dtype=np.uint8), depth=depth,
                   normal=normal, object_coordinates=coords, forward_flow=flow,
                   backward_flow=flow, segmentations=seg)
@@ -29,7 +30,7 @@ def test_valid_archive_reports_internal_checks(tmp_path):
     report = validate_archive(path, [1.0, 10.0], [-2.0, 2.0], [-2.0, 2.0])
     assert report["status"] == "PASS_INTERNAL_CONSISTENCY"
     assert report["dataset_checks"]["foreground_object_id_count"] == 1
-    assert report["dataset_checks"]["forward_backward_flow_consistency"]["median_cycle_error_px"] == 0.0
+    assert report["dataset_checks"]["forward_backward_flow_consistency"]["median_cycle_error_px"] < 0.001
     assert report["training_performed"] is False
 
 
