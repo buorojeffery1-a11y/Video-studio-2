@@ -15,7 +15,7 @@ permissions:
 jobs:
   inference-only-control:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
@@ -62,18 +62,19 @@ jobs:
           python -m py_compile buoron/scripts/p5d_data_pipeline.py buoron/scripts/p5d_object_attributes.py
           python -m py_compile buoron/scripts/train_movi_scene_generator_p4c4.py
 
-      - name: Run correct-versus-swapped inference comparison
+      - name: Run 32-clip correct-versus-swapped inference comparison
         run: |
           CHECKPOINT="$(cat p4c5_checkpoint_path.txt)"
           python buoron/scripts/evaluate_p5d_attribute_swap.py \
             --checkpoint "$CHECKPOINT" \
-            --output-dir ./p5d_attribute_swap_output
+            --output-dir ./p5d_attribute_swap_output \
+            --test-clips 32
 
       - name: Upload inference report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: p5d-object-attribute-inference-control
+          name: p5d-object-attribute-inference-control-32clips
           path: p5d_attribute_swap_output/
           if-no-files-found: warn
           retention-days: 30

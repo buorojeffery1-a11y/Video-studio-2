@@ -1,33 +1,24 @@
-# P5-D — Object-Aligned Attribute Conditioning
 
-## Scope and current interpretation
 
-P4-C4 already constructs per-object colour, material, shape and size maps inside the matching segmentation mask. P5-D must not describe that same representation as a new capability. The P5-D contribution at this stage is a controlled data-pipeline adapter that can produce correct, object-swapped, and zero-appearance inputs while holding geometry/depth fixed.
+## Larger inference-only validation (32 validation clips)
 
-This is structured MOVi-A metadata conditioning, not free-form language understanding or general text-to-video.
+The follow-up evaluator uses the same frozen P4-C5 checkpoint and the same
+training-only vocabulary construction (first 256 MOVi-A training clips), but
+evaluates the first 32 clips of the disjoint MOVi-A validation split. Each clip
+has 24 frames. No training, fine-tuning, optimizer step, or checkpoint write is
+performed.
 
-## Data path
+Three conditions are reported:
+- **Correct:** each object receives its own metadata.
+- **Swapped:** metadata is rotated among selected object IDs while masks,
+  geometry/depth, and RGB targets remain fixed.
+- **Zero appearance (OOD diagnostic):** all 13 appearance channels are zeroed.
+  This is out-of-distribution for P4-C5 and must not be interpreted as a fair
+  standalone baseline.
 
-1. Call the unchanged P4-B `prepare_clip` to obtain the 12 geometry/depth channels and RGB targets.
-2. Resize segmentation frames using the same P4-B resize helper.
-3. Select the most visible object IDs across the clip, matching P4-C4's deterministic frequency/tie-break rule.
-4. Build 13 appearance channels per frame: RGB (3), material one-hot plus unknown, shape one-hot plus unknown, size one-hot plus unknown.
-5. Concatenate geometry/depth (12) + appearance (13) = 25 channels, preserving P4-C5's expected input shape.
-
-The training-only category vocabularies must be the exact vocabularies used to train P4-C5. The adapter does not derive or reorder vocabularies itself.
-
-## Experimental controls
-
-- `correct`: each object receives its own metadata.
-- `swapped`: metadata rows are permuted among selected object IDs; masks and geometry remain unchanged.
-- `zero`: appearance channels are zeroed; this is an out-of-distribution ablation for P4-C5 and not a fair standalone baseline.
-
-The object-swap control is the important binding check. It tests whether descriptors stay attached to their intended segmentation IDs, but an evaluation result alone would establish sensitivity to structured metadata—not natural-language prompt understanding.
-
-## Verification completed
-
-Pure NumPy tests verify the 25-channel layout, preservation of the 12 geometry/depth channels, fixed masks under object swaps, zero-appearance control, and compatibility with the original dataset preparation return signature. No TensorFlow model is loaded, no data is downloaded, and no training is started.
-
-## Remaining design gate
-
-Before model evaluation, run this adapter against actual MOVi-A examples with the exact P4-C5 training vocabularies and compare the correct-mode tensor to P4-C4's original `prepare_with_appearance` output byte-for-byte or within an explicitly justified floating-point tolerance. Only then propose a separate, held-out inference experiment. Any training or fine-tuning needs fresh explicit approval.
+The report includes aggregate and per-clip MAE, PSNR, and SSIM; counts of clips
+where correct attributes win/tie/lose on MAE; checkpoint SHA-256; and assertions
+that geometry and targets remain identical across conditions. A better correct
+condition supports sensitivity to structured object-aligned attributes on
+synthetic MOVi-A only. It does not demonstrate free-form language understanding,
+real-world video understanding, or general text-to-video generation.
