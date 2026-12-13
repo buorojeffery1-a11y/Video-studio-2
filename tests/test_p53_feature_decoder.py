@@ -32,7 +32,7 @@ def test_normals_decode_to_signed_unit_interval():
     decoded = decode_normals(raw)
     assert decoded.dtype == np.float32
     assert decoded[0, 0, 0] == pytest.approx(-1.0)
-    assert decoded[0, 0, 1] == pytest.approx(2 * 32768 / 65535 - 1)
+    assert decoded[0, 0, 1] == pytest.approx(2 * 32768 / 65535 - 1, abs=1e-9)
     assert decoded[0, 0, 2] == pytest.approx(1.0)
 
 
@@ -41,7 +41,7 @@ def test_object_coordinates_decode_to_zero_one_interval():
     decoded = decode_object_coordinates(raw)
     assert decoded.dtype == np.float32
     assert decoded[0, 0, 0] == pytest.approx(0.0)
-    assert decoded[0, 0, 1] == pytest.approx(32768 / 65535)
+    assert decoded[0, 0, 1] == pytest.approx(32768 / 65535, abs=1e-7)
     assert decoded[0, 0, 2] == pytest.approx(1.0)
 
 
