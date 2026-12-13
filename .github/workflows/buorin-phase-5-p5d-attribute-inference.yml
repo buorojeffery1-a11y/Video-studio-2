@@ -1,0 +1,79 @@
+name: BUORON Phase 5 P5-D Object Attribute Inference Control
+
+on:
+  push:
+    branches: [research/p5c-film-conditioning]
+    paths:
+      - "buoron/scripts/evaluate_p5d_attribute_swap.py"
+      - ".github/workflows/buorin-phase-5-p5d-attribute-inference.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  inference-only-control:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Download exact frozen P4-C5 checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: p4c5-ssim_detail-seed-20261231
+          run-id: 48873035385
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          path: ./p4c5_seed31
+
+      - name: Verify checkpoint SHA-256
+        run: |
+          python - <<'PY'
+          import hashlib
+          from pathlib import Path
+          files = list(Path("p4c5_seed31").rglob("best_model.keras"))
+          if len(files) != 1:
+              raise SystemExit(f"Expected one best_model.keras, found {len(files)}")
+          path = files[0]
+          digest = hashlib.sha256(path.read_bytes()).hexdigest()
+          expected = "0daa966c3871ea14582eddab12c3442ef9519e11b8f92ea6b803692dbda8a153"
+          print("checkpoint:", path)
+          print("sha256:", digest)
+          if digest != expected:
+              raise SystemExit("P4-C5 checkpoint SHA-256 mismatch")
+          Path("p4c5_checkpoint_path.txt").write_text(str(path))
+          PY
+
+      - name: Install pinned CPU-only dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy==2.0.2 pillow tensorflow-cpu==2.18.0 keras==3.6.0 tensorflow-datasets==4.9.7 tensorflow-metadata==1.15.0 protobuf==4.25.3
+
+      - name: Compile inference-only evaluator
+        run: |
+          python -m py_compile buoron/scripts/evaluate_p5d_attribute_swap.py
+          python -m py_compile buoron/scripts/p5d_data_pipeline.py buoron/scripts/p5d_object_attributes.py
+          python -m py_compile buoron/scripts/train_movi_scene_generator_p4c4.py
+
+      - name: Run correct-versus-swapped inference comparison
+        run: |
+          CHECKPOINT="$(cat p4c5_checkpoint_path.txt)"
+          python buoron/scripts/evaluate_p5d_attribute_swap.py \
+            --checkpoint "$CHECKPOINT" \
+            --output-dir ./p5d_attribute_swap_output
+
+      - name: Upload inference report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p5d-object-attribute-inference-control
+          path: p5d_attribute_swap_output/
+          if-no-files-found: warn
+          retention-days: 30
