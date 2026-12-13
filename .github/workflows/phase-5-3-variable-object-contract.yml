@@ -1,0 +1,22 @@
+name: Phase 5.3 Variable-Object Tensor Contract
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contract-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install CPU-only contract test dependencies
+        run: python -m pip install --upgrade pip pytest numpy
+      - name: Run variable-object tensor contract tests
+        run: python -m pytest -q tests/test_p53_variable_object_contract.py
