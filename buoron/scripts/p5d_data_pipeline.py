@@ -5,15 +5,33 @@ per-object attribute maps. It does not load a model, download data, or train.
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
 import numpy as np
 
-from p5d_object_attributes import (
-    FIELDS,
-    build_object_attribute_maps,
-    permute_object_metadata,
-)
+try:
+    from .p5d_object_attributes import (
+        FIELDS,
+        build_object_attribute_maps,
+        permute_object_metadata,
+    )
+except ImportError:
+    # Also support loading this research helper directly by file path, matching
+    # the importlib-based pattern used by the existing P4/P5 research scripts.
+    import importlib.util
+
+    _helper_path = Path(__file__).with_name("p5d_object_attributes.py")
+    _helper_spec = importlib.util.spec_from_file_location(
+        "p5d_object_attributes", _helper_path
+    )
+    if _helper_spec is None or _helper_spec.loader is None:
+        raise ImportError(f"Cannot load P5-D attribute helper at {_helper_path}")
+    _helper_module = importlib.util.module_from_spec(_helper_spec)
+    _helper_spec.loader.exec_module(_helper_module)
+    FIELDS = _helper_module.FIELDS
+    build_object_attribute_maps = _helper_module.build_object_attribute_maps
+    permute_object_metadata = _helper_module.permute_object_metadata
 
 GEOMETRY_CHANNELS = 12
 RGB_CHANNELS = 3
@@ -94,10 +112,11 @@ def compose_p5d_clip(
         if attribute_mode == "zero":
             appearance.fill(0.0)
 
-        combined = np.concatenate((geometry, appearance), axis=-1).astype(
-            np.float32, copy=False
+        outputs.append(
+            np.concatenate((geometry, appearance), axis=-1).astype(
+                np.float32, copy=False
+            )
         )
-        outputs.append(combined)
 
     expected_total = GEOMETRY_CHANNELS + expected_appearance_channels
     if any(frame.shape[-1] != expected_total for frame in outputs):
@@ -115,7 +134,7 @@ def prepare_p5d_clip(
     attribute_mode: str = "correct",
     donor_order: Sequence[int] | None = None,
 ):
-    """Adapter around the original P4-B prepare_clip function.
+    """Adapt the original P4-B prepare_clip function to P5-D object controls.
 
     Returns (composed_inputs, targets, object_count, truncated_count), preserving
     the P4-B/P4-C4 dataset interface while allowing object-level controls.

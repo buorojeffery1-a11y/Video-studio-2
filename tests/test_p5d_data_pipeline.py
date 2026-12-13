@@ -1,11 +1,13 @@
+import importlib.util
 import sys
 import unittest
 from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "buoron" / "scripts"))
-from p5d_data_pipeline import compose_p5d_clip, prepare_p5d_clip  # noqa: E402
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "buoron"))
+from scripts.p5d_data_pipeline import compose_p5d_clip, prepare_p5d_clip  # noqa: E402
 
 
 VOCABS = {
@@ -85,6 +87,13 @@ class P5DDataPipelineTests(unittest.TestCase):
         self.assertEqual([frame.shape for frame in prepared], [(3, 3, 25)] * 2)
         self.assertIs(returned_targets, targets)
         self.assertEqual((count, truncated), (2, 0))
+
+    def test_module_can_be_loaded_by_file_path(self):
+        path = REPO / "buoron" / "scripts" / "p5d_data_pipeline.py"
+        spec = importlib.util.spec_from_file_location("p5d_pipeline_dynamic_test", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertTrue(callable(module.prepare_p5d_clip))
 
 
 if __name__ == "__main__":
