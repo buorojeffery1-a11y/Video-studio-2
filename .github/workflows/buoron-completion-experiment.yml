@@ -2,12 +2,6 @@ name: BUORIN Completion Model and Android CPU Test
 
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'buoron/**'
-      - 'engine/android/buoron/**'
-      - 'engine/android/studio/**'
-      - '.github/workflows/buoron-completion-experiment.yml'
 
 permissions:
   contents: read
