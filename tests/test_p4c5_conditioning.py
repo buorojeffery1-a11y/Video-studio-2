@@ -2,11 +2,12 @@ from pathlib import Path
 import sys
 
 import numpy as np
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "buoron" / "src"))
 
-from buoron_core.text_scene import parse_prompt
+from buoron_core.text_scene import Scene, SceneObject, parse_prompt
 from buoron_core.p4c5_conditioning import scene_to_p4c5_clip
 
 
@@ -51,10 +52,16 @@ def test_static_scene_has_identical_conditioning_frames():
 
 
 def test_adapter_rejects_more_than_ten_objects():
-    scene = parse_prompt(" ".join(["red ball"] * 11))
-    try:
+    objects = [
+        SceneObject(
+            object_id=f"object_{i}", kind="ball", color="red",
+            x=0.1 + i * 0.08, y=0.5,
+        )
+        for i in range(11)
+    ]
+    scene = Scene(
+        prompt="eleven objects", width=96, height=96,
+        background=(220, 225, 230), objects=objects,
+    )
+    with pytest.raises(ValueError, match="at most 10"):
         scene_to_p4c5_clip(scene, frame_count=1)
-    except ValueError as exc:
-        assert "at most 10" in str(exc)
-    else:
-        raise AssertionError("expected object-slot limit to be enforced")
