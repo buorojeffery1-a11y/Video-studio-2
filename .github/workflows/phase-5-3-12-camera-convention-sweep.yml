@@ -1,0 +1,26 @@
+name: Phase 5.3.12 MOVi-C/E Camera Convention Diagnostic Sweep
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU-only inspection dependencies
+        run: python -m pip install --upgrade pip numpy tensorflow-cpu tensorflow-datasets gcsfs pytest
+      - name: Run camera convention diagnostic unit tests
+        run: python -m pytest -q tests/test_p53_camera_convention_sweep.py
+      - name: Sweep candidate camera conventions against native boxes
+        run: python -m research.p53_camera_convention_sweep --output artifacts/p53-camera-convention-sweep/report.json
+      - name: Upload diagnostic report
+        uses: actions/upload-artifact@v4
+        with:
+          name: p53-movi-ce-camera-convention-sweep
+          path: artifacts/p53-camera-convention-sweep/
+          retention-days: 14
