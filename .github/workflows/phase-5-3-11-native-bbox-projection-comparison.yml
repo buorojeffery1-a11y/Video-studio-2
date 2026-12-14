@@ -1,0 +1,26 @@
+name: Phase 5.3.11 MOVi-C/E Native 2D Box Projection Comparison
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU-only inspection dependencies
+        run: python -m pip install --upgrade pip numpy tensorflow-cpu tensorflow-datasets gcsfs pytest
+      - name: Run native projection comparison unit tests
+        run: python -m pytest -q tests/test_p53_native_bbox_projection_comparison.py
+      - name: Compare projected 3D boxes with native 2D annotations
+        run: python -m research.p53_native_bbox_projection_comparison --output artifacts/p53-native-bbox-projection-comparison/report.json
+      - name: Upload comparison report
+        uses: actions/upload-artifact@v4
+        with:
+          name: p53-movi-ce-native-bbox-projection-comparison
+          path: artifacts/p53-native-bbox-projection-comparison/
+          retention-days: 14
