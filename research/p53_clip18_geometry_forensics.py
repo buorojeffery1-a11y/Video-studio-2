@@ -106,8 +106,8 @@ def build_track_frames(sample: dict[str, Any], native_index: int,
     focal = float(np.asarray(camera["focal_length"]))
     sensor = float(np.asarray(camera["sensor_width"]))
 
-    native_boxes = list(instances["bboxes"])
-    native_frames = list(instances["bbox_frames"])
+    native_boxes = instances["bboxes"].to_list() if hasattr(instances["bboxes"], "to_list") else list(instances["bboxes"])
+    native_frames = instances["bbox_frames"].to_list() if hasattr(instances["bbox_frames"], "to_list") else list(instances["bbox_frames"])
     if native_index >= len(native_boxes) or geometry_index >= len(corners_3d):
         raise IndexError("requested track index is outside the clip")
     frame_map = {
@@ -145,7 +145,8 @@ def inspect_target_clip() -> dict[str, Any]:
     if not selected:
         raise ValueError("validation clip index 18 was not found")
     sample = selected[0]
-    native_count = len(sample["instances"]["bboxes"])
+    native_bboxes = sample["instances"]["bboxes"]
+    native_count = int(native_bboxes.nrows()) if hasattr(native_bboxes, "nrows") else len(native_bboxes)
     geometry_count = int(np.asarray(sample["instances"]["bboxes_3d"]).shape[0])
     if native_count <= 7 or geometry_count <= 7:
         raise ValueError("clip 18 does not contain native and 3D track index 7")
