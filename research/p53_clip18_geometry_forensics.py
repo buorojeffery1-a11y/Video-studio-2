@@ -194,15 +194,7 @@ def main() -> None:
     report = inspect_target_clip()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2), encoding="utf-8")
-    print(json.dumps({
-        "phase": report["phase"],
-        "dataset": report["dataset"],
-        "clip_index": report["clip_index"],
-        "annotated_frame_count": report["annotated_frame_count"],
-        "identity_track_mean_clipped_mae": report["identity_track_mean_clipped_mae"],
-        "comparison_row_3_mean_clipped_mae": report["comparison_row_3_mean_clipped_mae"],
-        "output": str(args.output),
-    }, indent=2))
+    print(json.dumps(report, indent=2))
 
 
 if __name__ == "__main__":
