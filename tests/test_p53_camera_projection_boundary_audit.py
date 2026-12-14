@@ -17,11 +17,12 @@ def test_in_frame_box_has_identical_raw_and_clipped_error():
     assert result["raw_mae"] == result["clipped_mae"] == 0.0
 
 
-def test_outside_projection_not_always_improved_by_clipping():
+def test_outside_projection_clipping_error_matches_remaining_boundary_offset():
     result = compare_boxes(np.array([-0.2, 0.1, 0.8, 0.9]),
                            np.array([0.2, 0.1, 0.8, 0.9]))
     assert result["outside_image"] is True
-    assert result["clipped_mae"] == 0.0
+    assert result["clipped_mae"] == 0.05
+    assert result["clipped_mae"] < result["raw_mae"]
 
 
 def test_box_from_projected_uses_ymin_xmin_ymax_xmax_order():
