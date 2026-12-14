@@ -1,0 +1,26 @@
+name: Phase 5.3.9 MOVi-C/E 3D Geometry Projection Validation
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU-only validation dependencies
+        run: python -m pip install --upgrade pip numpy tensorflow-cpu tensorflow-datasets gcsfs pytest
+      - name: Run projection math unit tests
+        run: python -m pytest -q tests/test_p53_geometry_projection_validation.py
+      - name: Compare projected 3D boxes with validation annotations
+        run: python -m research.p53_geometry_projection_validation --output artifacts/p53-geometry-projection-validation/projection_report.json
+      - name: Upload projection validation report
+        uses: actions/upload-artifact@v4
+        with:
+          name: p53-movi-ce-3d-projection-validation
+          path: artifacts/p53-geometry-projection-validation/
+          retention-days: 14
