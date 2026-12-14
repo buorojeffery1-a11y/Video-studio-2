@@ -23,8 +23,12 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install numpy tensorflow-cpu tensorflow-datasets pytest
       - name: Run identity audit unit tests
+        env:
+          PYTHONPATH: ${{ github.workspace }}
         run: pytest -q tests/test_p53_camera_projection_identity_audit.py
       - name: Audit validation clips
+        env:
+          PYTHONPATH: ${{ github.workspace }}
         run: |
           python research/p53_camera_projection_identity_audit.py \
             --clips 32 \
