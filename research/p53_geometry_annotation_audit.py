@@ -11,7 +11,7 @@ def _array(value: Any) -> np.ndarray:
     if hasattr(value, "numpy"): value = value.numpy()
     return np.asarray(value)
 def summarize_value(value: Any, path: str = "", max_depth: int = 8) -> dict[str, Any]:
-    if max_depth < 0: return {"kind": "depth_limit"}
+    if max_depth <= 0: return {"kind": "depth_limit"}
     if isinstance(value, dict):
         return {"kind": "mapping", "fields": {str(k): summarize_value(v, f"{path}.{k}" if path else str(k), max_depth-1) for k,v in sorted(value.items(), key=lambda item:str(item[0]))}}
     try: arr = _array(value)
