@@ -1,0 +1,39 @@
+name: Phase 5.3.22 Clip 18 Axis Order Audit
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "research/p53_clip18_axis_order_audit.py"
+      - "tests/test_p53_clip18_axis_order_audit.py"
+      - ".github/workflows/phase-5-3-22-clip18-axis-order-audit.yml"
+jobs:
+  axis-order-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - name: Install CPU-only diagnostic dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy tensorflow-cpu tensorflow-datasets pytest
+      - name: Run unit tests
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: pytest -q tests/test_p53_clip18_axis_order_audit.py
+      - name: Audit corrected coordinate order
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          python research/p53_clip18_axis_order_audit.py \
+            --output artifacts/p53-clip18-axis-order-audit.json
+      - name: Upload axis-order report
+        uses: actions/upload-artifact@v4
+        with:
+          name: p53-clip18-axis-order-audit
+          path: artifacts/p53-clip18-axis-order-audit.json
+          if-no-files-found: error
+          retention-days: 90
