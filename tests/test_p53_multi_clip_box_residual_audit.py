@@ -21,9 +21,10 @@ def test_box_metrics_detects_size_error_without_center_error():
 
 
 def test_project_box_returns_raw_and_clipped_yxyx():
+    # Camera looks along -Z; every corner must be in front of it (negative Z).
     corners = np.array([
-        [-1, -1, -1], [1, -1, -1], [-1, 1, -1], [1, 1, -1],
-        [-1, -1, 1], [1, -1, 1], [-1, 1, 1], [1, 1, 1],
+        [-1, -1, -4], [1, -1, -4], [-1, 1, -4], [1, 1, -4],
+        [-1, -1, -2], [1, -1, -2], [-1, 1, -2], [1, 1, -2],
     ], dtype=np.float64)
     result = project_box(
         corners, np.zeros(3), np.array([1.0, 0.0, 0.0, 0.0]),
