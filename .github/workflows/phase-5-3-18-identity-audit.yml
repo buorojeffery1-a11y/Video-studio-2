@@ -1,0 +1,38 @@
+name: Phase 5.3.18 Object Track Identity Alignment Audit
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "research/p53_camera_projection_identity_audit.py"
+      - "tests/test_p53_camera_projection_identity_audit.py"
+      - ".github/workflows/phase-5-3-18-identity-audit.yml"
+
+jobs:
+  identity-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - name: Install CPU-only audit dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy tensorflow-cpu tensorflow-datasets pytest
+      - name: Run identity audit unit tests
+        run: pytest -q tests/test_p53_camera_projection_identity_audit.py
+      - name: Audit validation clips
+        run: |
+          python research/p53_camera_projection_identity_audit.py \
+            --clips 32 \
+            --output artifacts/p53-object-track-identity-audit.json
+      - name: Upload identity audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: p53-object-track-identity-audit
+          path: artifacts/p53-object-track-identity-audit.json
+          if-no-files-found: error
+          retention-days: 90
