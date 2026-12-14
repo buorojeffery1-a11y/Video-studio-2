@@ -1,0 +1,26 @@
+name: Phase 5.3.10 MOVi-C/E Native 2D Box Feature Inspection
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU-only inspection dependencies
+        run: python -m pip install --upgrade pip numpy tensorflow-cpu tensorflow-datasets gcsfs pytest
+      - name: Run native box feature unit tests
+        run: python -m pytest -q tests/test_p53_native_bbox_feature_inspection.py
+      - name: Inspect native 2D box annotations
+        run: python -m research.p53_native_bbox_feature_inspection --output artifacts/p53-native-bbox-inspection/report.json
+      - name: Upload native box inspection report
+        uses: actions/upload-artifact@v4
+        with:
+          name: p53-movi-ce-native-bbox-inspection
+          path: artifacts/p53-native-bbox-inspection/
+          retention-days: 14
