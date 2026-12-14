@@ -1,26 +1,18 @@
 # Phase 5.3.9 — MOVi-C/E 3D geometry projection validation
 
-## Goal
-Project each visible object's world-space 3D bounding-box corners into the camera and compare the resulting normalized 2D bounds with the dataset's annotated 2D bounding boxes. Also compare projected object positions with normalized image_positions.
+## Initial execution and correction
+The first run passed all six projection-math tests but stopped before the real comparison: TFDS exposes the variable-length BBoxFeature in a representation that is not a plain object-indexable NumPy array. The validator no longer indexes that field directly.
+
+## Method
+Project each object's world-space 3D bounding-box corners through the documented camera pose and intrinsics. Compare projected normalized 2D bounds against independent per-frame instance-segmentation mask bounds. Separately project the annotated world-space object center and compare it with normalized image_positions.
+
+The segmentation ID convention is checked at runtime: background 0 and object rows 1..N. Any ID outside this range fails loudly rather than silently remapping objects.
 
 ## Conventions
-The Kubric MOVi README documents:
-- Camera pose quaternions can be converted with pyquaternion Quaternion(camera_quaternions), whose input order is scalar-first (w,x,y,z).
-- Camera pose is camera-to-world: p_world = R p_camera + t.
-- Camera axes: +Y up, +Z backward from the scene into the camera, +X left.
-- Object 3D bounding-box corners are world-space.
-- 2D bboxes are normalized [ymin, xmin, ymax, xmax] and indexed by bbox_frames.
-- image_positions are normalized image-space object centers.
-Source: https://github.com/google-research/kubric/blob/main/challenges/movi/README.md
+Kubric MOVi documentation describes camera pose as camera-to-world, scalar-first quaternions compatible with pyquaternion, camera axes +Y up, +Z backward, +X left, world-space object boxes and positions, normalized image_positions, and normalized bbox coordinates.
+Sources:
+- https://github.com/google-research/kubric/blob/main/challenges/movi/README.md
+- https://github.com/google-research/kubric/blob/main/challenges/movi/movi_c.py
 
-Projection uses the documented focal_length and sensor_width; sensor height is derived from image aspect ratio. World points are transformed by the inverse camera pose. Projected bounds are clipped to the normalized image rectangle before comparison.
-
-## Scope
-- Manual workflow_dispatch only, CPU-only.
-- One clip from each validation split.
-- No test split access.
-- No model loading, optimizer, training, fine-tuning, or checkpoint writes.
-- Reports normalized image-coordinate absolute errors, comparison counts, and behind-camera exclusions.
-
-## Interpretation
-This is a coordinate/projection consistency diagnostic against synthetic ground-truth annotations. It is not a learned-model score, not proof of general 3D reconstruction accuracy, and not validation on real-world footage. If errors are large, inspect convention assumptions and annotations before changing model code.
+## Scope and interpretation
+Manual workflow_dispatch only, CPU-only; one clip from each validation split; no test split; no model, optimizer, training, fine-tuning, or checkpoint writes. This is a projection-consistency diagnostic on synthetic annotations, not learned-model accuracy or real-world geometry validation.

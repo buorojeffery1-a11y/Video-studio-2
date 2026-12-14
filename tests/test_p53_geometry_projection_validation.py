@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 from research.p53_geometry_projection_validation import (
-    quat_wxyz_to_matrix, project_world_points
+    quat_wxyz_to_matrix, project_world_points, segmentation_bbox
 )
 
 def test_identity_camera_projects_center_ray_to_image_center():
@@ -35,3 +35,11 @@ def test_quaternion_is_normalized_before_rotation():
 def test_invalid_quaternion_rejected():
     with pytest.raises(ValueError):
         quat_wxyz_to_matrix(np.zeros(4))
+
+def test_segmentation_bbox_uses_normalized_pixel_edges():
+    mask = np.zeros((10, 20), dtype=bool)
+    mask[2:5, 4:9] = True
+    np.testing.assert_allclose(segmentation_bbox(mask), [0.2, 0.2, 0.5, 0.45])
+
+def test_empty_segmentation_returns_none():
+    assert segmentation_bbox(np.zeros((4, 4), dtype=bool)) is None

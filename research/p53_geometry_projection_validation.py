@@ -1,8 +1,4 @@
-"""Validation-only 3D-to-2D projection checks for MOVi-C/E annotations.
-
-Camera quaternion order and transform follow Kubric's documented
-pyquaternion Quaternion(camera_quaternions) and camera-to-world convention.
-"""
+"""Validation-only 3D-to-2D projection checks for MOVi-C/E annotations."""
 from __future__ import annotations
 import argparse, json
 from pathlib import Path
@@ -47,9 +43,14 @@ def project_world_points(points: np.ndarray, camera_position: np.ndarray,
     y = 0.5 - (camera_points[..., 1] / safe_depth) * (focal_length / sensor_height)
     return np.stack([y, x], axis=-1), valid
 
-def _per_object(value: Any, index: int) -> np.ndarray:
-    arr = np.asarray(value, dtype=object)
-    return np.asarray(arr[index])
+def segmentation_bbox(mask: np.ndarray) -> np.ndarray | None:
+    mask = np.asarray(mask, dtype=bool)
+    ys, xs = np.nonzero(mask)
+    if ys.size == 0:
+        return None
+    h, w = mask.shape
+    return np.array([ys.min()/h, xs.min()/w,
+                     (ys.max()+1)/h, (xs.max()+1)/w], dtype=np.float64)
 
 def _stats(errors: list[float]) -> dict[str, Any]:
     if not errors:
@@ -61,42 +62,56 @@ def _stats(errors: list[float]) -> dict[str, Any]:
 def audit_dataset(name: str) -> dict[str, Any]:
     builder = tfds.builder(name, data_dir=DATA_DIR)
     if "validation" not in builder.info.splits:
-        raise ValueError(f"{name}: validation split missing")
+        raise ValueError(f"{name} has no validation split")
     ds = tfds.load(name, split="validation", data_dir=DATA_DIR,
                    download=False, shuffle_files=False)
     sample = next(iter(tfds.as_numpy(ds.take(1))))
     video = np.asarray(sample["video"])
     t_count, height, width = video.shape[:3]
     cam, inst = sample["camera"], sample["instances"]
+    seg_key = "segmentations" if "segmentations" in sample else "segmentation"
+    if seg_key not in sample:
+        raise ValueError(f"{name}: no segmentation feature for independent 2D bounds")
+    segmentations = np.asarray(sample[seg_key])
+    if segmentations.ndim == 4 and segmentations.shape[-1] == 1:
+        segmentations = segmentations[..., 0]
+    if segmentations.shape != (t_count, height, width):
+        raise ValueError(f"{name}: unexpected segmentation shape {segmentations.shape}")
     positions = np.asarray(cam["positions"], dtype=np.float64)
     rotations = np.asarray(cam["quaternions"], dtype=np.float64)
     if positions.shape != (t_count, 3) or rotations.shape != (t_count, 4):
-        raise ValueError(f"{name}: camera pose shapes do not align with {t_count} frames")
-    focal = float(np.asarray(cam["focal_length"]))
-    sensor = float(np.asarray(cam["sensor_width"]))
+        raise ValueError(f"{name}: camera pose shapes do not align with video")
+    focal, sensor = float(np.asarray(cam["focal_length"])), float(np.asarray(cam["sensor_width"]))
     boxes3d = np.asarray(inst["bboxes_3d"], dtype=np.float64)
+    object_positions = np.asarray(inst["positions"], dtype=np.float64)
+    image_positions = np.asarray(inst["image_positions"], dtype=np.float64)
+    visibility = np.asarray(inst["visibility"])
     if boxes3d.ndim != 4 or boxes3d.shape[1:] != (t_count, 8, 3):
         raise ValueError(f"{name}: unexpected bboxes_3d shape {boxes3d.shape}")
-    bbox_rows = inst["bboxes"]
-    bbox_frames = inst["bbox_frames"]
     object_count = boxes3d.shape[0]
+    if object_positions.shape != (object_count,t_count,3) or image_positions.shape != (object_count,t_count,2):
+        raise ValueError(f"{name}: object position annotations do not align")
+    if visibility.shape != (object_count,t_count):
+        raise ValueError(f"{name}: visibility shape does not align")
     bbox_errors, center_errors = [], []
-    projected_objects = 0
-    rejected_behind = 0
-    compared_frames = 0
+    compared_boxes = compared_centers = rejected_behind = 0
+    observed_ids = np.unique(segmentations)
+    if observed_ids.size and (observed_ids.min() < 0 or observed_ids.max() > object_count):
+        raise ValueError(f"{name}: segmentation IDs exceed background=0/object IDs=1..N contract")
     for obj in range(object_count):
-        obj_boxes = _per_object(bbox_rows, obj)
-        obj_frames = _per_object(bbox_frames, obj).astype(np.int64).reshape(-1)
-        if obj_boxes.size == 0:
-            continue
-        obj_boxes = np.asarray(obj_boxes, dtype=np.float64).reshape(-1, 4)
-        if len(obj_boxes) != len(obj_frames):
-            raise ValueError(f"{name}: object {obj} bbox/bbox_frames length mismatch")
-        for row, frame in zip(obj_boxes, obj_frames):
-            if frame < 0 or frame >= t_count:
-                raise ValueError(f"{name}: bbox frame {frame} outside video")
+        for frame in range(t_count):
+            if visibility[obj, frame] > 0:
+                projected_center, center_valid = project_world_points(
+                    object_positions[obj,frame], positions[frame], rotations[frame],
+                    focal, sensor, height, width)
+                if bool(center_valid):
+                    center_errors.extend(np.abs(projected_center-image_positions[obj,frame]).tolist())
+                    compared_centers += 1
+            mask_box = segmentation_bbox(segmentations[frame] == (obj+1))
+            if mask_box is None:
+                continue
             projected, valid = project_world_points(
-                boxes3d[obj, frame], positions[frame], rotations[frame],
+                boxes3d[obj,frame], positions[frame], rotations[frame],
                 focal, sensor, height, width)
             if not bool(np.all(valid)):
                 rejected_behind += 1
@@ -104,38 +119,21 @@ def audit_dataset(name: str) -> dict[str, Any]:
             pred = np.array([projected[:,0].min(), projected[:,1].min(),
                              projected[:,0].max(), projected[:,1].max()])
             pred = np.clip(pred, 0.0, 1.0)
-            truth = np.asarray(row, dtype=np.float64)
-            if truth.shape != (4,) or not np.isfinite(truth).all():
-                continue
-            bbox_errors.extend(np.abs(pred - truth).tolist())
-            compared_frames += 1
-            projected_objects += 1
-        # Independent center-of-mass projection check, compared with image_positions.
-    image_positions = np.asarray(inst["image_positions"], dtype=np.float64)
-    object_positions = np.asarray(inst["positions"], dtype=np.float64)
-    if image_positions.shape != (object_count, t_count, 2):
-        raise ValueError(f"{name}: unexpected image_positions shape {image_positions.shape}")
-    if object_positions.shape != (object_count, t_count, 3):
-        raise ValueError(f"{name}: unexpected object positions shape {object_positions.shape}")
-    for obj in range(object_count):
-        visible = np.asarray(inst["visibility"][obj]).reshape(-1) > 0
-        for frame in np.flatnonzero(visible):
-            projected, valid = project_world_points(
-                object_positions[obj, frame], positions[frame], rotations[frame],
-                focal, sensor, height, width)
-            if bool(valid):
-                center_errors.extend(np.abs(projected - image_positions[obj, frame]).tolist())
-    if compared_frames == 0:
-        raise RuntimeError(f"{name}: no valid 3D box projection comparisons")
+            bbox_errors.extend(np.abs(pred-mask_box).tolist())
+            compared_boxes += 1
+    if compared_boxes == 0 or compared_centers == 0:
+        raise RuntimeError(f"{name}: no valid geometry comparisons")
     return {
         "dataset": name, "split": "validation", "video_shape": list(video.shape),
-        "object_count": object_count, "camera_pose_frames": t_count,
-        "bbox_projection": {"coordinate_order": "[ymin,xmin,ymax,xmax]",
-                            "compared_object_frames": compared_frames,
-                            "absolute_coordinate_error_normalized_image_units": _stats(bbox_errors)},
-        "center_projection": {"compared_coordinate_values": len(center_errors),
-                              "absolute_coordinate_error_normalized_image_units": _stats(center_errors)},
+        "object_count": object_count, "segmentation_ids": observed_ids.astype(int).tolist(),
+        "bbox_projection_vs_segmentation": {
+            "compared_visible_object_frames": compared_boxes,
+            "absolute_coordinate_error_normalized_image_units": _stats(bbox_errors)},
+        "center_projection_vs_image_positions": {
+            "compared_visible_object_frames": compared_centers,
+            "absolute_coordinate_error_normalized_image_units": _stats(center_errors)},
         "rejected_bbox_frames_with_corner_behind_camera": rejected_behind,
+        "segmentation_bbox_note": "2D bounds are independently measured from per-frame instance segmentation masks; the variable-length BBoxFeature is not indexed directly.",
         "training_performed": False, "model_loaded_or_created": False,
         "optimizer_created": False, "checkpoint_written": False,
         "test_split_accessed": False
@@ -151,7 +149,7 @@ def main() -> None:
               "split": "validation", "training_performed": False,
               "model_loaded_or_created": False, "optimizer_created": False,
               "checkpoint_written": False, "test_split_accessed": False,
-              "interpretation": "Projection consistency diagnostic, not model accuracy or real-world geometry validation."}
+              "interpretation": "Projection consistency diagnostic against synthetic instance masks and image-position annotations; not real-world geometry validation."}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(json.dumps(result, indent=2))
