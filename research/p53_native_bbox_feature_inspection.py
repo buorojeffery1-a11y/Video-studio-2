@@ -12,7 +12,7 @@ DATA_DIR = "gs://kubric-public/tfds"
 
 
 def describe_ragged_feature(value: Any, frame_count: int, name: str) -> dict[str, Any]:
-    """Inspect per-object variable-length arrays without coercing the full ragged value."""
+    """Inspect per-object variable-length arrays in their native dimensionality."""
     try:
         objects = list(value)
     except TypeError as exc:
@@ -23,9 +23,15 @@ def describe_ragged_feature(value: Any, frame_count: int, name: str) -> dict[str
     sample_values: list[Any] = []
     for obj_index, item in enumerate(objects):
         arr = np.asarray(item)
-        if arr.ndim != 2 or arr.shape[1] != (4 if name == "bboxes" else 1):
-            raise ValueError(f"{name}[{obj_index}] has unexpected shape {arr.shape}")
-        lengths.append(int(arr.shape[0]))
+        if name == "bboxes":
+            if arr.ndim != 2 or arr.shape[1] != 4:
+                raise ValueError(f"{name}[{obj_index}] has unexpected shape {arr.shape}")
+            item_length = arr.shape[0]
+        else:
+            if arr.ndim != 1:
+                raise ValueError(f"{name}[{obj_index}] has unexpected shape {arr.shape}")
+            item_length = arr.shape[0]
+        lengths.append(int(item_length))
         shapes.append(list(arr.shape))
         if name == "bboxes":
             finite = finite and bool(np.isfinite(arr).all())
@@ -34,7 +40,7 @@ def describe_ragged_feature(value: Any, frame_count: int, name: str) -> dict[str
         else:
             if arr.size:
                 finite = finite and bool(np.isfinite(arr).all())
-                frames = arr.reshape(-1).astype(np.int64)
+                frames = arr.astype(np.int64)
                 if np.any(frames < 0) or np.any(frames >= frame_count):
                     raise ValueError(f"{name}[{obj_index}] contains out-of-range frame indices")
                 if len(sample_values) < 3:
@@ -74,18 +80,13 @@ def audit_dataset(name: str) -> dict[str, Any]:
     if boxes["object_count"] != int(bboxes3d.shape[0]):
         raise ValueError(f"{name}: native 2D and 3D box object counts differ")
     return {
-        "dataset": name,
-        "split": "validation",
-        "video_shape": list(video.shape),
-        "native_bboxes": boxes,
-        "native_bbox_frames": frames,
+        "dataset": name, "split": "validation", "video_shape": list(video.shape),
+        "native_bboxes": boxes, "native_bbox_frames": frames,
         "bboxes_3d_shape": list(bboxes3d.shape),
         "native_bbox_format_from_dataset_schema": "[ymin, xmin, ymax, xmax]",
         "frame_matching_rule": "For each object row i, bboxes[i][j] corresponds to bbox_frames[i][j]; do not index as a dense object-by-frame tensor.",
-        "training_performed": False,
-        "model_loaded_or_created": False,
-        "optimizer_created": False,
-        "checkpoint_written": False,
+        "training_performed": False, "model_loaded_or_created": False,
+        "optimizer_created": False, "checkpoint_written": False,
         "test_split_accessed": False,
     }
 
@@ -97,14 +98,10 @@ def main() -> None:
     reports = [audit_dataset(name) for name in DATASETS]
     result = {
         "status": "PASS" if len(reports) == 2 else "FAIL",
-        "datasets": reports,
-        "datasets_audited": len(reports),
-        "split": "validation",
-        "training_performed": False,
-        "model_loaded_or_created": False,
-        "optimizer_created": False,
-        "checkpoint_written": False,
-        "test_split_accessed": False,
+        "datasets": reports, "datasets_audited": len(reports),
+        "split": "validation", "training_performed": False,
+        "model_loaded_or_created": False, "optimizer_created": False,
+        "checkpoint_written": False, "test_split_accessed": False,
         "interpretation": "Schema/shape inspection only. This does not validate projection accuracy or establish real-world geometry accuracy.",
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)
