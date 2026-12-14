@@ -1,0 +1,41 @@
+name: Phase 5.3.20 Clip 18 All-Row Geometry Comparison
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "research/p53_clip18_all_rows.py"
+      - "tests/test_p53_clip18_all_rows.py"
+      - ".github/workflows/phase-5-3-20-clip18-all-rows.yml"
+
+jobs:
+  all-row-geometry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - name: Install CPU-only diagnostic dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy tensorflow-cpu tensorflow-datasets pytest
+      - name: Run all-row comparison unit tests
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: pytest -q tests/test_p53_clip18_all_rows.py
+      - name: Compare all geometry rows against native track 7
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          python research/p53_clip18_all_rows.py \
+            --output artifacts/p53-clip18-all-rows.json
+      - name: Upload all-row comparison report
+        uses: actions/upload-artifact@v4
+        with:
+          name: p53-clip18-all-row-geometry
+          path: artifacts/p53-clip18-all-rows.json
+          if-no-files-found: error
+          retention-days: 90
