@@ -1,0 +1,31 @@
+name: Phase 5.3.27 Focal Scale Diagnostic
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  focal-scale-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU-only diagnostic dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "pytest" "numpy<2" "tensorflow-cpu==2.16.2" "tensorflow-datasets==4.9.9" "tensorflow-metadata==1.15.0" "protobuf==4.25.3"
+      - name: Run unit tests
+        run: python -m pytest -q tests/test_p53_focal_scale_diagnostic.py
+      - name: Run focal scale diagnostic
+        run: python -m research.p53_focal_scale_diagnostic --output artifacts/p53-focal-scale-diagnostic.json
+      - name: Upload focal scale report
+        uses: actions/upload-artifact@v4
+        with:
+          name: p53-focal-scale-diagnostic
+          path: artifacts/p53-focal-scale-diagnostic.json
+          if-no-files-found: error
