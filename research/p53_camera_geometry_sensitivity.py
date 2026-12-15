@@ -127,10 +127,10 @@ def audit_dataset(name: str) -> dict[str, Any]:
                      'baseline_raw_box_mae':box_metrics(raw,native)['box_mae'],
                      'camera_pose_abs_delta_mean':float(np.mean(np.abs(deltas['camera_pose']))) if deltas['camera_pose'] else None,
                      'camera_intrinsic_abs_delta_mean':float(np.mean(np.abs(deltas['camera_intrinsic']))) if deltas['camera_intrinsic'] else None,
-                     'object_geometry_abs_delta_mean':float(np.mean(np.abs(deltas['geometry']))) if deltas['geometry'] else None,
+                     'object_geometry_abs_delta_mean':float(np.mean(np.abs(deltas['object_geometry']))) if deltas['object_geometry'] else None,
                      'camera_pose_signed_delta_mean':float(np.mean(deltas['camera_pose'])) if deltas['camera_pose'] else None,
                      'camera_intrinsic_signed_delta_mean':float(np.mean(deltas['camera_intrinsic'])) if deltas['camera_intrinsic'] else None,
-                     'object_geometry_signed_delta_mean':float(np.mean(deltas['geometry'])) if deltas['geometry'] else None,
+                     'object_geometry_signed_delta_mean':float(np.mean(deltas['object_geometry'])) if deltas['object_geometry'] else None,
                      'valid_perturbations':sum(map(len,deltas.values())), 'invalid_perturbations':invalid}
                 clip_records.append(row); records.append(row)
         per_clip.append({'clip_index':clip_index,'matched_pairs':len(clip_records),
