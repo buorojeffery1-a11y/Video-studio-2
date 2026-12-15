@@ -1,0 +1,25 @@
+name: Phase 5.3.32 Consolidated Projection Audit
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  final-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run audit unit tests
+        run: python -m pytest -q tests/test_p53_consolidated_projection_audit.py
+      - name: Generate consolidated report
+        run: python -m research.p53_consolidated_projection_audit --output artifacts/p53-consolidated-projection-audit.json
+      - name: Upload final audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: p53-consolidated-projection-audit
+          path: artifacts/p53-consolidated-projection-audit.json
+          if-no-files-found: error
