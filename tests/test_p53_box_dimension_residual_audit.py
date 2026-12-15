@@ -14,10 +14,10 @@ def test_dimension_metrics_separates_width_and_height():
 
 
 def test_clipping_reduces_only_dimensions_affected_by_image_boundary():
-    native = np.array([0.1, 0.2, 0.9, 0.8])
+    native = np.array([0.0, 0.2, 0.9, 0.8])
     raw = np.array([-0.1, 0.2, 0.9, 0.8])
     metrics = dimension_metrics(raw, native)
-    assert np.isclose(metrics["raw_abs_height_error"], 0.2)
+    assert np.isclose(metrics["raw_abs_height_error"], 0.1)
     assert np.isclose(metrics["clipped_abs_height_error"], 0.0)
     assert np.isclose(metrics["raw_abs_width_error"], 0.0)
     assert np.isclose(metrics["clipped_abs_width_error"], 0.0)
