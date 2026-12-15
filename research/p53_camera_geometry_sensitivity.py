@@ -121,7 +121,8 @@ def audit_dataset(name: str) -> dict[str, Any]:
                     if projected is None:
                         invalid.append(label); continue
                     err=box_metrics(projected[1],native)['box_mae']
-                    deltas[kind].append(err-base)
+                    kind_key = {'camera':'camera_pose', 'camera_intrinsic':'camera_intrinsic', 'geometry':'object_geometry'}[kind]
+                    deltas[kind_key].append(err-base)
                 row={'track':track,'frame':frame,'baseline_clipped_box_mae':base,
                      'baseline_raw_box_mae':box_metrics(raw,native)['box_mae'],
                      'camera_pose_abs_delta_mean':float(np.mean(np.abs(deltas['camera']))) if deltas['camera'] else None,
