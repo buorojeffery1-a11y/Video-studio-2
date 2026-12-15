@@ -1,0 +1,30 @@
+name: Phase 5.3.34 Camera Coordinate Semantics Verification
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  matrix-semantics-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install read-only audit dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest "numpy<2" "tensorflow-cpu==2.16.2" "tensorflow-datasets==4.9.9" "tensorflow-metadata==1.15.0" "protobuf==4.25.3"
+      - name: Run Phase 5.3.34 unit tests
+        run: python -m pytest -q tests/test_p53_camera_coordinate_semantics.py
+      - name: Run validation-only matrix semantics audit
+        env:
+          TF_CPP_MIN_LOG_LEVEL: "2"
+        run: python -m research.p53_camera_coordinate_semantics --clips 8 --output artifacts/p53-camera-coordinate-semantics.json
+      - name: Upload camera coordinate evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: p53-camera-coordinate-semantics
+          path: artifacts/p53-camera-coordinate-semantics.json
+          if-no-files-found: error
