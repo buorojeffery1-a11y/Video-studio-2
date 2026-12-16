@@ -1,0 +1,66 @@
+name: BUORIN Phase 5 P5-B3F Frozen Counterfactual Motion Audit
+on:
+  workflow_dispatch:
+    inputs:
+      train_clips:
+        description: "MOVi-A training clips used only to rebuild vocabulary"
+        required: true
+        default: "256"
+        type: string
+      validation_clips:
+        description: "MOVi-A official validation clips"
+        required: true
+        default: "64"
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [17, 29]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/framegen-stage2-batch-01
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install pinned CPU research dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy pillow tensorflow-cpu==2.18.0 tensorflow-datasets==4.9.7 tensorflow-metadata==1.15.0 protobuf==4.25.3
+      - name: Download frozen P5-B3E checkpoints
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49826152754 --repo buorojeffery1-a11y/Video-studio-2 \
+            --name buorin-p5b3e-motion-text-seed-${{ matrix.seed }} \
+            --dir ./p5b3e_artifacts/seed_${{ matrix.seed }}
+          test -f "./p5b3e_artifacts/seed_${{ matrix.seed }}/p5b3e_matched_seed_${{ matrix.seed }}.keras"
+          test -f "./p5b3e_artifacts/seed_${{ matrix.seed }}/p5b3e_shuffled_seed_${{ matrix.seed }}.keras"
+          test -f "./p5b3e_artifacts/seed_${{ matrix.seed }}/p5b3e_ablated_seed_${{ matrix.seed }}.keras"
+      - name: Compile read-only audit
+        run: |
+          python -m py_compile buoron/scripts/audit_movi_p5b3d_motion_text.py buoron/scripts/train_movi_text_to_video_p5b3e.py buoron/scripts/audit_movi_text_to_video_p5b3f.py
+      - name: Run frozen counterfactual direction audit
+        run: |
+          python buoron/scripts/audit_movi_text_to_video_p5b3f.py \
+            --train-clips "${{ inputs.train_clips }}" \
+            --validation-clips "${{ inputs.validation_clips }}" \
+            --seed "${{ matrix.seed }}" \
+            --artifact-dir "./p5b3e_artifacts/seed_${{ matrix.seed }}" \
+            --output-dir "./p5b3f_output/seed_${{ matrix.seed }}"
+      - name: Upload read-only audit report and contact sheet
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: buorin-p5b3f-counterfactual-seed-${{ matrix.seed }}
+          path: p5b3f_output/seed_${{ matrix.seed }}/
+          if-no-files-found: warn
+          retention-days: 14
