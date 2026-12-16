@@ -151,7 +151,7 @@ def main():
     parser.add_argument("--size", type=int, default=64)
     parser.add_argument("--train-clips", type=int, default=48)
     parser.add_argument("--validation-clips", type=int, default=8)
-    parser.add_argument("--test-clips", type=int, default=8)
+    parser.add_argument("--official-validation-clips", "--test-clips", dest="official_validation_clips", type=int, default=8)
     args = parser.parse_args()
 
     if args.size < 32 or args.size % 8:
@@ -165,9 +165,9 @@ def main():
         data_dir="gs://kubric-public/tfds",
         shuffle_files=False,
     )
-    test_ds = tfds.load(
+    official_validation_ds = tfds.load(
         "movi_a/128x128",
-        split=f"validation[:{args.test_clips}]",
+        split=f"validation[:{args.official_validation_clips}]",
         data_dir="gs://kubric-public/tfds",
         shuffle_files=False,
     )
@@ -191,7 +191,7 @@ def main():
 
     export_split(train_dataset, args.output_dir / "train", "train", train_count, args.size)
     export_split(val_dataset, args.output_dir / "validation", "train_heldout", val_count, args.size)
-    export_split(test_ds, args.output_dir / "test", "official_validation", args.test_clips, args.size)
+    export_split(official_validation_ds, args.output_dir / "official_validation", "official_validation", args.official_validation_clips, args.size)
 
     summary = {
         "dataset": "Kubric MOVi-A",
@@ -201,10 +201,10 @@ def main():
         "frames_per_clip": 24,
         "train_clips": train_count,
         "validation_clips": val_count,
-        "test_clips": args.test_clips,
+        "official_validation_clips": args.official_validation_clips,
         "notes": [
             "Validation clips are held out from the selected training split.",
-            "Test clips come from the official TFDS validation split.",
+            "Official-validation clips come from TFDS validation; the TFDS test split is not loaded.",
             "MOVi uint16 depth and optical-flow maps are decoded with per-clip metadata ranges.",
             "Flow is resized with vector magnitudes scaled into exported-image pixel units.",
             "Segmentation masks use nearest-neighbor resizing; depth/flow use bilinear resizing.",
