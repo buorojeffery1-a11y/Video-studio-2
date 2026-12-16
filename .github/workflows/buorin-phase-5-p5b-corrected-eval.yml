@@ -1,6 +1,12 @@
 name: BUORIN Phase 5 P5-B Corrected Evaluation Audit
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      pilot_run_id:
+        description: "GitHub Actions run ID containing the P5-B pilot artifact"
+        required: true
+        default: "49759014746"
+        type: string
 permissions:
   contents: read
   actions: read
@@ -18,7 +24,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: buorin-phase-5-p5b-text-pilot
-          run-id: 49010532216
+          run-id: ${{ inputs.pilot_run_id }}
           github-token: ${{ github.token }}
           path: ./p5b_artifact
       - name: Download exact frozen P4-C5 baseline
@@ -28,20 +34,21 @@ jobs:
           run-id: 48873035385
           github-token: ${{ github.token }}
           path: ./p4c5_seed31
-      - name: Verify exact baseline checkpoint
+      - name: Verify exact model files and baseline checkpoint
         run: |
           python - <<'PY'
-          import hashlib,pathlib
+          import hashlib, pathlib
           p=list(pathlib.Path('p4c5_seed31').rglob('best_model.keras'))
           if len(p)!=1: raise SystemExit(f'Expected one baseline checkpoint, found {len(p)}')
           h=hashlib.sha256(p[0].read_bytes()).hexdigest()
           expected='0daa966c3871ea14582eddab12c3442ef9519e11b8f92ea6b803692dbda8a153'
           print('P4-C5 SHA-256:',h)
           if h!=expected: raise SystemExit('Baseline hash mismatch')
+          m=list(pathlib.Path('p5b_artifact').rglob('p5b_text_conditioned.keras'))
+          if len(m)!=1: raise SystemExit(f'Expected one P5-B model, found {len(m)}')
+          print('P5-B model:',m[0])
           pathlib.Path('baseline_path.txt').write_text(str(p[0]))
-          q=list(pathlib.Path('p5b_artifact').rglob('p5b_text_conditioned.keras'))
-          if len(q)!=1: raise SystemExit(f'Expected one P5-B model, found {len(q)}')
-          pathlib.Path('p5b_model_path.txt').write_text(str(q[0]))
+          pathlib.Path('p5b_model_path.txt').write_text(str(m[0]))
           PY
       - name: Install pinned CPU dependencies
         run: |
