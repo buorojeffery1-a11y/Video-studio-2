@@ -11,10 +11,12 @@ from audit_movi_p5b2a_scene_text import scene_for_sample
 
 
 def load_split(name, count, size):
-    ds = tfds.load("movi_a/128x128", split=f"{name}[:{count}]",
+    # Load the named official split first, then take up to count examples.
+    # MOVi-A official validation contains 250 clips, not 256.
+    ds = tfds.load("movi_a/128x128", split=name,
                    data_dir="gs://kubric-public/tfds", shuffle_files=False)
     rows = []
-    for i, sample in enumerate(tfds.as_numpy(ds)):
+    for i, sample in enumerate(tfds.as_numpy(ds.take(count))):
         ann = scene_for_sample(sample, name, i)
         frame = np.asarray(sample["video"])[ann["selected_frame"]]
         image = Image.fromarray(frame.astype(np.uint8)).resize(
@@ -25,8 +27,10 @@ def load_split(name, count, size):
             "visible_objects": int(ann["visible_object_count"]),
             "clip_index": i,
         })
-    if len(rows) != count:
-        raise RuntimeError(f"{name}: expected {count} clips, received {len(rows)}")
+    if len(rows) < 2:
+        raise RuntimeError(f"{name}: expected at least 2 clips, received {len(rows)}")
+    if len(rows) < count:
+        print(f"{name}: requested {count} clips; using all {len(rows)} available clips")
     return rows
 
 
