@@ -1,0 +1,60 @@
+name: BUORIN Phase 5 P5-B3E Controlled Motion-Text Video Pilot
+on:
+  workflow_dispatch:
+    inputs:
+      train_clips:
+        description: "MOVi-A training clips (train split only)"
+        required: true
+        default: "256"
+        type: string
+      validation_clips:
+        description: "MOVi-A official validation clips"
+        required: true
+        default: "64"
+        type: string
+      steps:
+        description: "Training steps per condition"
+        required: true
+        default: "300"
+        type: string
+permissions:
+  contents: read
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [17, 29]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/framegen-stage2-batch-01
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install pinned CPU research dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy pillow tensorflow-cpu==2.18.0 tensorflow-datasets==4.9.7 tensorflow-metadata==1.15.0 protobuf==4.25.3
+      - name: Compile motion audit and controlled pilot
+        run: |
+          python -m py_compile buoron/scripts/audit_movi_p5b3d_motion_text.py buoron/scripts/train_movi_text_to_video_p5b3e.py
+      - name: Run three-condition motion-text pilot
+        run: |
+          python buoron/scripts/train_movi_text_to_video_p5b3e.py \
+            --train-clips "${{ inputs.train_clips }}" \
+            --validation-clips "${{ inputs.validation_clips }}" \
+            --steps "${{ inputs.steps }}" \
+            --seed "${{ matrix.seed }}" \
+            --output-dir "./p5b3e_output/seed_${{ matrix.seed }}"
+      - name: Upload research-only reports and checkpoints
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: buorin-p5b3e-motion-text-seed-${{ matrix.seed }}
+          path: p5b3e_output/seed_${{ matrix.seed }}/
+          if-no-files-found: warn
+          retention-days: 14
