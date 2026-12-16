@@ -146,7 +146,7 @@ def inspect_clip(sample, split, clip_index):
         points = [centers[(i, object_id)] for i in visible_frames]
         label, metrics = classify_track(points)
         attr = {
-            field: scalar_label(attrs[field][object_id - 1], field)
+            field.removesuffix("_label"): scalar_label(attrs[field][object_id - 1], field)
             for field in LABELS
         }
         gaps = sum(1 for a, b in zip(visible_frames, visible_frames[1:]) if b > a + 1)
@@ -235,7 +235,11 @@ def save_contact_sheet(rows, videos, centers, path, max_clips=12):
         draw.text((2, y0 + 1), f"{row['split']} clip {row['source_clip_index']}: {row['caption'][:115]}", fill="black")
         frame_indices = np.linspace(0, len(video) - 1, frames_per_row, dtype=np.int32)
         for panel, frame_index in enumerate(frame_indices):
-            frame = Image.fromarray(np.asarray(video[int(frame_index)], dtype=np.uint8)).resize((thumb, thumb))
+            rgb = np.asarray(video[int(frame_index)], dtype=np.float32)
+            if rgb.size and float(np.nanmax(rgb)) <= 1.5:
+                rgb = rgb * 255.0
+            rgb = np.clip(rgb, 0, 255).astype(np.uint8)
+            frame = Image.fromarray(rgb).resize((thumb, thumb))
             canvas.paste(frame, (panel * thumb, y0 + label_h))
             overlay = ImageDraw.Draw(canvas)
             for obj_index, obj in enumerate(row["objects"]):
