@@ -1,0 +1,53 @@
+name: BUORIN Phase 5 P5-B3C Frozen Text-to-Video Diagnostics
+on:
+  workflow_dispatch:
+    inputs:
+      validation_clips:
+        description: "MOVi-A official validation clips (up to 250)"
+        required: true
+        default: "250"
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/framegen-stage2-batch-01
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install pinned CPU research dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy pillow tensorflow-cpu==2.18.0 tensorflow-datasets==4.9.7 tensorflow-metadata==1.15.0 protobuf==4.25.3
+      - name: Download the two frozen P5-B3B checkpoints
+        uses: actions/download-artifact@v4
+        with:
+          pattern: buorin-p5b3b-text-to-video-seed-*
+          run-id: 49810410563
+          github-token: ${{ github.token }}
+          path: p5b3b_artifacts
+      - name: Compile diagnostic code
+        run: |
+          python -m py_compile buoron/scripts/audit_movi_text_to_video_p5b3c.py buoron/scripts/audit_movi_p5b2a_scene_text.py
+      - name: Run read-only held-out diagnostics
+        run: |
+          python buoron/scripts/audit_movi_text_to_video_p5b3c.py \
+            --artifacts-dir ./p5b3b_artifacts \
+            --validation-clips "${{ inputs.validation_clips }}" \
+            --train-clips-for-vocab 256 \
+            --output-dir ./p5b3c_output
+      - name: Upload diagnostic report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: buorin-p5b3c-frozen-text-to-video-diagnostics
+          path: p5b3c_output/
+          if-no-files-found: warn
+          retention-days: 14
