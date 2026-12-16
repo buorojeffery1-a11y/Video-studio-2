@@ -84,7 +84,10 @@ def summarize(rows: list[dict]) -> dict:
         "clips_with_multiple_track_captions": clips_with_multiple_captionable_tracks,
         "eligible_track_motion_class_counts": dict(sorted(class_counts.items())),
         "track_caption_exclusion_reasons": dict(sorted(exclusion_counts.items())),
+        # Keep a compact human-readable sample and the complete machine-readable
+        # track list so downstream adapters do not silently train on 12 examples.
         "caption_examples": records[:12],
+        "track_examples": records,
     }
 
 

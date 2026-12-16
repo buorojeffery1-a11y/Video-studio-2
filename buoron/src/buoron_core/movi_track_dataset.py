@@ -90,6 +90,40 @@ def build_track_examples(
     return examples
 
 
+def build_track_examples_from_audit_report(
+    report: dict[str, Any],
+    tokenizer: Callable[[str], Sequence[int]],
+    frame_count: int = 8,
+) -> list[dict[str, Any]]:
+    """Adapt the complete P5-B4A2 JSON report without mixing its splits.
+
+    The report stores machine-readable records under train.track_examples and
+    official_validation.track_examples. The shorter caption_examples fields
+    are display samples only and must never be treated as the full dataset.
+    """
+    clip_rows: list[dict[str, Any]] = []
+    for report_key, expected_split in (("train", "train"), ("official_validation", "validation")):
+        section = report.get(report_key)
+        if not isinstance(section, dict):
+            raise ValueError(f"audit report is missing {report_key!r} section")
+        records = section.get("track_examples")
+        if not isinstance(records, list):
+            raise ValueError(f"audit report section {report_key!r} is missing complete track_examples")
+        grouped: dict[int, list[dict[str, Any]]] = {}
+        for record in records:
+            if record.get("split") != expected_split:
+                raise ValueError(f"{report_key} contains a record from the wrong split")
+            clip_index = int(record["clip_index"])
+            grouped.setdefault(clip_index, []).append({
+                "object_id": record["object_id"],
+                "caption": record["caption"],
+                "centroid_path_normalized": record["centroid_path_normalized"],
+            })
+        for clip_index, objects in grouped.items():
+            clip_rows.append({"split": expected_split, "clip_index": clip_index, "objects": objects})
+    return build_track_examples(clip_rows, tokenizer, frame_count=frame_count)
+
+
 def collate_track_examples(
     examples: Sequence[dict[str, Any]],
     pad_token_id: int = 0,

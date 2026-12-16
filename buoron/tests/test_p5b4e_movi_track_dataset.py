@@ -6,6 +6,7 @@ from buoron_core.movi_track_dataset import (
     _resample_track,
     build_track_examples,
     collate_track_examples,
+    build_track_examples_from_audit_report,
 )
 
 
@@ -78,6 +79,36 @@ class P5B4EMoviTrackDatasetTests(unittest.TestCase):
         )
         self.assertEqual(mask, [True, False, True, False])
         self.assertEqual(path[1], [0.0, 0.0])
+
+    def test_adapts_complete_audit_report_and_keeps_splits_separate(self):
+        report = {
+            "train": {"caption_examples": [{"caption": "sample only"}], "track_examples": [
+                {"split": "train", "clip_index": 4, "object_id": 1, "caption": "red cube moves right", "centroid_path_normalized": [[0.1, 0.2], [0.2, 0.2], [0.3, 0.2]]},
+                {"split": "train", "clip_index": 4, "object_id": 2, "caption": "blue sphere moves left", "centroid_path_normalized": [[0.9, 0.2], [0.8, 0.2], [0.7, 0.2]]},
+            ]},
+            "official_validation": {"caption_examples": [], "track_examples": [
+                {"split": "validation", "clip_index": 4, "object_id": 3, "caption": "green cylinder moves down", "centroid_path_normalized": [[0.2, 0.1], [0.2, 0.2], [0.2, 0.3]]},
+            ]},
+        }
+        examples = build_track_examples_from_audit_report(report, lambda text: [len(text)], frame_count=3)
+        self.assertEqual([item["split"] for item in examples], ["train", "train", "validation"])
+        self.assertEqual([item["object_id"] for item in examples], [1, 2, 3])
+        self.assertEqual([item["token_ids"] for item in examples], [[len("red cube moves right")], [len("blue sphere moves left")], [len("green cylinder moves down")]])
+        self.assertEqual(examples[0]["trajectory"][0], [0.1, 0.2])
+        self.assertEqual(examples[1]["trajectory"][0], [0.9, 0.2])
+
+    def test_report_adapter_rejects_missing_complete_track_records(self):
+        report = {"train": {"caption_examples": []}, "official_validation": {"track_examples": []}}
+        with self.assertRaises(ValueError):
+            build_track_examples_from_audit_report(report, lambda text: [1])
+
+    def test_report_adapter_rejects_split_leakage(self):
+        report = {
+            "train": {"track_examples": [{"split": "validation", "clip_index": 1, "object_id": 1, "caption": "x", "centroid_path_normalized": [[0.1, 0.1], [0.2, 0.2]]}]},
+            "official_validation": {"track_examples": []},
+        }
+        with self.assertRaises(ValueError):
+            build_track_examples_from_audit_report(report, lambda text: [1])
 
 
 if __name__ == "__main__":
