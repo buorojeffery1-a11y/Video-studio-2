@@ -24,7 +24,7 @@ def flip_directions(caption: str) -> str:
     text = caption
     for i, (src, dst) in enumerate(DIRECTION_SWAPS):
         token = f"__DIRECTION_SWAP_{i}__"
-        pattern = re.compile(r"\\b" + re.escape(src) + r"\\b")
+        pattern = re.compile(r"\b" + re.escape(src) + r"\b")
         if pattern.search(text):
             text = pattern.sub(token, text)
             placeholders[token] = dst
