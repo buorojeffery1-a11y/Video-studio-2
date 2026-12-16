@@ -87,7 +87,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--train-clips", type=int, default=256)
     p.add_argument("--validation-clips", type=int, default=64)
-    p.add_argument("--steps", type=int, default=400)
+    p.add_argument("--steps", type=int, default=1200)
     p.add_argument("--seed", type=int, required=True)
     p.add_argument("--output-dir", type=Path, required=True)
     a = p.parse_args()
@@ -128,10 +128,13 @@ def main():
             print(f"seed={a.seed} step={step+1}/{a.steps} loss={losses[-1]:.5f}", flush=True)
 
     perm = rng.permutation(len(validation))
-    if len(validation) > 1 and np.all(perm == np.arange(len(validation))):
-        perm = np.roll(perm, 1)
+    if len(validation) > 1:
+        # A guaranteed derangement: every validation prompt is replaced by another.
+        perm = np.roll(np.arange(len(validation)), 1)
     shuffled_ids = val_ids[perm]
-    zero_ids = np.zeros_like(val_ids)
+    # Constant unknown-token baseline avoids an all-padding sequence, which
+    # would be entirely masked by Embedding(mask_zero=True).
+    zero_ids = np.ones_like(val_ids)
     noise = np.zeros((len(validation), 32), dtype=np.float32)
     matched = model.predict([val_ids, noise], verbose=0)
     shuffled = model.predict([shuffled_ids, noise], verbose=0)
@@ -152,6 +155,8 @@ def main():
         "shuffled_prompt": {"mae": mae(val_rgb, shuffled), "psnr_db": psnr(val_rgb, shuffled)},
         "ablated_prompt": {"mae": mae(val_rgb, ablated), "psnr_db": psnr(val_rgb, ablated)},
         "prompt_sensitivity_mean_abs_matched_vs_ablated": mae(matched, ablated),
+        "matched_vs_shuffled_generated_image_mae": mae(matched, shuffled),
+        "matched_minus_shuffled_target_mae": mae(val_rgb, shuffled) - mae(val_rgb, matched),
         "validation_unknown_token_count": int(np.sum(val_ids == 1)),
         "limitations": [
             "Synthetic MOVi-A only; structured template prompts, not free-form language.",
