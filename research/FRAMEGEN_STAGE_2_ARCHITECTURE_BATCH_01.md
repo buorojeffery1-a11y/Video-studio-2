@@ -9,7 +9,7 @@ Compare residual-frame prediction, a motion-difference feature branch, and their
 - motion_difference: separate feature branch encoding the difference between the two observed frames.
 - combined_residual_motion: both changes.
 
-Each configuration uses two history frames, three predicted frames, 96x96 resolution, 12,000 steps, batch size 4, learning rate 0.0001, and paired seeds 20261220 and 20261221.
+Each configuration uses two history frames, three predicted frames, 96x96 resolution, 12,000 steps, batch size 1, learning rate 0.0001, and paired seeds 20261220 and 20261221.
 
 ## Data boundaries
 Training uses only TFDS MOVi-A train. A deterministic held-out subset of train is exported to the internal validation folder but is not used for model selection in this batch. Evaluation uses official_validation, sourced from TFDS MOVi-A validation. The TFDS test split is not loaded.

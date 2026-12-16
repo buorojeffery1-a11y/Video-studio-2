@@ -40,7 +40,7 @@ jobs:
           python buoron/scripts/prepare_movi_sample.py --output-dir "./movi_${{ matrix.experiment }}_${{ matrix.seed }}" --size 96 --train-clips 256 --validation-clips 32 --official-validation-clips 32
       - name: Train architecture
         run: |
-          python buoron/scripts/train_movi_framegen_stage2.py --mode train --data-dir "./movi_${{ matrix.experiment }}_${{ matrix.seed }}/train" --output "./checkpoints/framegen_${{ matrix.experiment }}_${{ matrix.seed }}.pt" --size 96 --history-frames 2 --future-frames 3 --architecture "${{ matrix.architecture }}" --steps 12000 --batch-size 4 --lr 0.0001 --device cpu --seed "${{ matrix.seed }}"
+          python buoron/scripts/train_movi_framegen_stage2.py --mode train --data-dir "./movi_${{ matrix.experiment }}_${{ matrix.seed }}/train" --output "./checkpoints/framegen_${{ matrix.experiment }}_${{ matrix.seed }}.pt" --size 96 --history-frames 2 --future-frames 3 --architecture "${{ matrix.architecture }}" --steps 12000 --batch-size 1 --lr 0.0001 --device cpu --seed "${{ matrix.seed }}"
       - name: Evaluate official validation only
         run: |
           python buoron/scripts/train_movi_framegen_stage2.py --mode evaluate --data-dir "./movi_${{ matrix.experiment }}_${{ matrix.seed }}/official_validation" --checkpoint "./checkpoints/framegen_${{ matrix.experiment }}_${{ matrix.seed }}.pt" --output "./evaluation/${{ matrix.experiment }}_${{ matrix.seed }}_official_validation.json" --device cpu --history-frames 2
