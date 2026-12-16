@@ -2,18 +2,22 @@ name: BUORIN Completion Model and Android CPU Test
 
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'buoron/**'
-      - 'engine/android/buoron/**'
-      - 'engine/android/studio/**'
-      - '.github/workflows/buoron-completion-experiment.yml'
+    inputs:
+      confirm_training:
+        description: "Set to yes only when this experiment is explicitly approved"
+        required: true
+        type: choice
+        options:
+          - "no"
+          - "yes"
+        default: "no"
 
 permissions:
   contents: read
 
 jobs:
   train-completion:
+    if: ${{ inputs.confirm_training == 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
