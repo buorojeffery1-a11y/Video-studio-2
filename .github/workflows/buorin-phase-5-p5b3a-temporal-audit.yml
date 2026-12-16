@@ -1,5 +1,5 @@
 name: BUORIN Phase 5 P5-B3A Temporal Data Audit
-on:
+"on":
   workflow_dispatch:
     inputs:
       train_clips:
