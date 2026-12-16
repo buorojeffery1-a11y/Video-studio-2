@@ -23,7 +23,7 @@ Missing source observations remain masked and use zero coordinates only as a pla
 
 ## Resampling rule
 
-The adapter linearly resamples across the source clip timeline. A target sample is marked visible only when both source endpoints needed for interpolation are observed. It does not invent coordinates across gaps.
+The adapter linearly resamples across the source clip timeline. Exact source-frame samples require only that source frame to be visible; interpolated samples require both endpoints. It does not invent coordinates across gaps.
 
 ## Boundaries
 

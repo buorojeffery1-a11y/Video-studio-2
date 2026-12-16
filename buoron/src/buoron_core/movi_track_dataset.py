@@ -30,12 +30,18 @@ def _resample_track(path: Sequence[Sequence[float] | None], frame_count: int):
     source_last = len(points) - 1
     for out_index in range(frame_count):
         position = 0.0 if frame_count == 1 else out_index * source_last / (frame_count - 1)
-        lo, hi = int(position), min(int(position) + 1, source_last)
+        lo = int(position)
         fraction = position - lo
+        hi = min(lo + 1, source_last)
         a, b = points[lo], points[hi]
-        if a is None or b is None:
+        # At an exact source-frame position, only that frame must be visible.
+        # For a fractional position, both interpolation endpoints must exist.
+        if a is None or (fraction > 1e-8 and b is None):
             coords.append([0.0, 0.0])
             valid.append(False)
+        elif fraction <= 1e-8:
+            coords.append([a[0], a[1]])
+            valid.append(True)
         else:
             coords.append([
                 a[0] * (1.0 - fraction) + b[0] * fraction,
@@ -97,15 +103,11 @@ def collate_track_examples(
     frames = len(examples[0]["trajectory"])
     if max_tokens < 1 or frames < 1:
         raise ValueError("examples must contain tokens and frame targets")
-    token_batch = torch.full(
-        (len(examples), max_tokens), pad_token_id, dtype=torch.long
-    )
+    token_batch = torch.full((len(examples), max_tokens), pad_token_id, dtype=torch.long)
     trajectories = torch.zeros((len(examples), frames, 2), dtype=torch.float32)
     visibility = torch.zeros((len(examples), frames, 1), dtype=torch.float32)
     for index, item in enumerate(examples):
-        ids = item["token_ids"]
-        coords = item["trajectory"]
-        mask = item["visibility"]
+        ids, coords, mask = item["token_ids"], item["trajectory"], item["visibility"]
         if not ids or len(coords) != frames or len(mask) != frames:
             raise ValueError("inconsistent token or trajectory lengths")
         if any(len(point) != 2 for point in coords):
