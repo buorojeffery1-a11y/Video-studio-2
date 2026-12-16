@@ -109,13 +109,26 @@ def build_track_examples_from_audit_report(
         records = section.get("track_examples")
         if not isinstance(records, list):
             raise ValueError(f"audit report section {report_key!r} is missing complete track_examples")
+        expected_count = section.get("captioned_object_tracks")
+        if not isinstance(expected_count, int) or expected_count < 0:
+            raise ValueError(f"audit report section {report_key!r} has no valid captioned_object_tracks count")
+        if len(records) != expected_count:
+            raise ValueError(
+                f"{report_key} record count mismatch: expected {expected_count}, found {len(records)}"
+            )
         grouped: dict[int, list[dict[str, Any]]] = {}
+        seen_tracks: set[tuple[int, int]] = set()
         for record in records:
             if record.get("split") != expected_split:
                 raise ValueError(f"{report_key} contains a record from the wrong split")
             clip_index = int(record["clip_index"])
+            object_id = int(record["object_id"])
+            track_key = (clip_index, object_id)
+            if track_key in seen_tracks:
+                raise ValueError(f"{report_key} contains duplicate clip/object track {track_key}")
+            seen_tracks.add(track_key)
             grouped.setdefault(clip_index, []).append({
-                "object_id": record["object_id"],
+                "object_id": object_id,
                 "caption": record["caption"],
                 "centroid_path_normalized": record["centroid_path_normalized"],
             })

@@ -82,11 +82,11 @@ class P5B4EMoviTrackDatasetTests(unittest.TestCase):
 
     def test_adapts_complete_audit_report_and_keeps_splits_separate(self):
         report = {
-            "train": {"caption_examples": [{"caption": "sample only"}], "track_examples": [
+            "train": {"captioned_object_tracks": 2, "caption_examples": [{"caption": "sample only"}], "track_examples": [
                 {"split": "train", "clip_index": 4, "object_id": 1, "caption": "red cube moves right", "centroid_path_normalized": [[0.1, 0.2], [0.2, 0.2], [0.3, 0.2]]},
                 {"split": "train", "clip_index": 4, "object_id": 2, "caption": "blue sphere moves left", "centroid_path_normalized": [[0.9, 0.2], [0.8, 0.2], [0.7, 0.2]]},
             ]},
-            "official_validation": {"caption_examples": [], "track_examples": [
+            "official_validation": {"captioned_object_tracks": 1, "caption_examples": [], "track_examples": [
                 {"split": "validation", "clip_index": 4, "object_id": 3, "caption": "green cylinder moves down", "centroid_path_normalized": [[0.2, 0.1], [0.2, 0.2], [0.2, 0.3]]},
             ]},
         }
@@ -98,16 +98,33 @@ class P5B4EMoviTrackDatasetTests(unittest.TestCase):
         self.assertEqual(examples[1]["trajectory"][0], [0.9, 0.2])
 
     def test_report_adapter_rejects_missing_complete_track_records(self):
-        report = {"train": {"caption_examples": []}, "official_validation": {"track_examples": []}}
+        report = {"train": {"captioned_object_tracks": 0, "caption_examples": []}, "official_validation": {"captioned_object_tracks": 0, "track_examples": []}}
         with self.assertRaises(ValueError):
             build_track_examples_from_audit_report(report, lambda text: [1])
 
     def test_report_adapter_rejects_split_leakage(self):
         report = {
-            "train": {"track_examples": [{"split": "validation", "clip_index": 1, "object_id": 1, "caption": "x", "centroid_path_normalized": [[0.1, 0.1], [0.2, 0.2]]}]},
-            "official_validation": {"track_examples": []},
+            "train": {"captioned_object_tracks": 1, "track_examples": [{"split": "validation", "clip_index": 1, "object_id": 1, "caption": "x", "centroid_path_normalized": [[0.1, 0.1], [0.2, 0.2]]}]},
+            "official_validation": {"captioned_object_tracks": 0, "track_examples": []},
         }
         with self.assertRaises(ValueError):
+            build_track_examples_from_audit_report(report, lambda text: [1])
+
+    def test_report_adapter_rejects_record_count_mismatch(self):
+        report = {
+            "train": {"captioned_object_tracks": 2, "track_examples": []},
+            "official_validation": {"captioned_object_tracks": 0, "track_examples": []},
+        }
+        with self.assertRaisesRegex(ValueError, "record count mismatch"):
+            build_track_examples_from_audit_report(report, lambda text: [1])
+
+    def test_report_adapter_rejects_duplicate_clip_object_tracks(self):
+        record = {"split": "train", "clip_index": 1, "object_id": 7, "caption": "red cube moves right", "centroid_path_normalized": [[0.1, 0.1], [0.2, 0.2]]}
+        report = {
+            "train": {"captioned_object_tracks": 2, "track_examples": [record, dict(record)]},
+            "official_validation": {"captioned_object_tracks": 0, "track_examples": []},
+        }
+        with self.assertRaisesRegex(ValueError, "duplicate clip/object track"):
             build_track_examples_from_audit_report(report, lambda text: [1])
 
 
