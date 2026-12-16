@@ -1,0 +1,120 @@
+"""Pure MOVi track-to-supervision adapter for P5-B4E (no dataset loading)."""
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from typing import Any
+
+import torch
+
+
+def _resample_track(path: Sequence[Sequence[float] | None], frame_count: int):
+    """Linearly resample normalized centroids; mark gaps as unobserved."""
+    if frame_count < 1:
+        raise ValueError("frame_count must be positive")
+    if len(path) < 1:
+        raise ValueError("centroid path cannot be empty")
+    points: list[tuple[float, float] | None] = []
+    for point in path:
+        if point is None:
+            points.append(None)
+            continue
+        if len(point) != 2:
+            raise ValueError("each centroid must contain normalized x and y")
+        x, y = float(point[0]), float(point[1])
+        if not (0.0 <= x <= 1.0 and 0.0 <= y <= 1.0):
+            raise ValueError("centroid coordinates must be normalized to [0, 1]")
+        points.append((x, y))
+
+    coords: list[list[float]] = []
+    valid: list[bool] = []
+    source_last = len(points) - 1
+    for out_index in range(frame_count):
+        position = 0.0 if frame_count == 1 else out_index * source_last / (frame_count - 1)
+        lo, hi = int(position), min(int(position) + 1, source_last)
+        fraction = position - lo
+        a, b = points[lo], points[hi]
+        if a is None or b is None:
+            coords.append([0.0, 0.0])
+            valid.append(False)
+        else:
+            coords.append([
+                a[0] * (1.0 - fraction) + b[0] * fraction,
+                a[1] * (1.0 - fraction) + b[1] * fraction,
+            ])
+            valid.append(True)
+    return coords, valid
+
+
+def build_track_examples(
+    clip_rows: Sequence[dict[str, Any]],
+    tokenizer: Callable[[str], Sequence[int]],
+    frame_count: int = 8,
+) -> list[dict[str, Any]]:
+    """Create one text/trajectory example per audited captioned object track.
+
+    Input is the clip-row structure produced by the P5-B4A2 track audit.
+    This function does not load TFDS or read/write files.
+    """
+    if frame_count < 1:
+        raise ValueError("frame_count must be positive")
+    examples: list[dict[str, Any]] = []
+    for row in clip_rows:
+        for track in row.get("objects", []):
+            caption = track.get("caption")
+            path = track.get("centroid_path_normalized")
+            if not caption or path is None:
+                continue
+            token_ids = [int(value) for value in tokenizer(caption)]
+            if not token_ids:
+                raise ValueError("tokenizer returned an empty sequence")
+            if any(value <= 0 for value in token_ids):
+                raise ValueError("token IDs must be positive; zero is reserved for padding")
+            trajectory, visibility = _resample_track(path, frame_count)
+            if sum(visibility) < 2:
+                continue
+            examples.append({
+                "split": row["split"],
+                "clip_index": int(row["clip_index"]),
+                "object_id": int(track["object_id"]),
+                "caption": caption,
+                "token_ids": token_ids,
+                "trajectory": trajectory,
+                "visibility": visibility,
+            })
+    return examples
+
+
+def collate_track_examples(
+    examples: Sequence[dict[str, Any]],
+    pad_token_id: int = 0,
+) -> dict[str, Any]:
+    """Right-pad token IDs and stack trajectory/visibility supervision."""
+    if not examples:
+        raise ValueError("cannot collate an empty batch")
+    if pad_token_id != 0:
+        raise ValueError("P5-B4 text encoder currently reserves token ID 0 for padding")
+    max_tokens = max(len(item["token_ids"]) for item in examples)
+    frames = len(examples[0]["trajectory"])
+    if max_tokens < 1 or frames < 1:
+        raise ValueError("examples must contain tokens and frame targets")
+    token_batch = torch.full(
+        (len(examples), max_tokens), pad_token_id, dtype=torch.long
+    )
+    trajectories = torch.zeros((len(examples), frames, 2), dtype=torch.float32)
+    visibility = torch.zeros((len(examples), frames, 1), dtype=torch.float32)
+    for index, item in enumerate(examples):
+        ids = item["token_ids"]
+        coords = item["trajectory"]
+        mask = item["visibility"]
+        if not ids or len(coords) != frames or len(mask) != frames:
+            raise ValueError("inconsistent token or trajectory lengths")
+        if any(len(point) != 2 for point in coords):
+            raise ValueError("trajectory points must be x/y pairs")
+        token_batch[index, :len(ids)] = torch.tensor(ids, dtype=torch.long)
+        trajectories[index] = torch.tensor(coords, dtype=torch.float32)
+        visibility[index, :, 0] = torch.tensor(mask, dtype=torch.float32)
+    return {
+        "token_ids": token_batch,
+        "trajectory_target": trajectories,
+        "visibility_target": visibility,
+    }
