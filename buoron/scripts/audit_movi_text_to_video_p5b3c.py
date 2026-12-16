@@ -47,8 +47,7 @@ def encode(prompt, vocab):
 
 def perturb(prompt, category):
     swaps = SWAPS[category]
-    words = re.findall(r"[a-z]+", prompt.lower())
-    for word in words:
+    for word in re.findall(r"[a-z]+", prompt.lower()):
         if word in swaps:
             return re.sub(r"\b"+re.escape(word)+r"\b", swaps[word], prompt, count=1), word, swaps[word]
     return None, None, None
@@ -60,12 +59,12 @@ def temporal_mae(a,b):
     return mae(np.diff(a,axis=1),np.diff(b,axis=1))
 
 def motion_stats(video):
-    delta = np.abs(np.diff(video,axis=1))
-    per_clip = delta.mean(axis=(2,3,4))
+    adjacent = np.abs(np.diff(video,axis=1)).mean(axis=(2,3,4))
+    from_first = np.abs(video[:,1:] - video[:,:1]).mean(axis=(2,3,4))
     return {
-        "mean_adjacent_frame_change": float(per_clip.mean()),
-        "frozen_adjacent_pair_fraction": float(np.mean(per_clip < 1e-4)),
-        "mean_frame_to_first_change": float(np.mean(np.abs(video[:,1:]-video[:,:1,None]).mean(axis=(2,3,4)))),
+        "mean_adjacent_frame_change": float(adjacent.mean()),
+        "frozen_adjacent_pair_fraction": float(np.mean(adjacent < 1e-4)),
+        "mean_frame_to_first_change": float(from_first.mean()),
     }
 
 def main():
@@ -83,11 +82,11 @@ def main():
     prompts=[r["prompt"] for r in val]
     ids=np.stack([encode(x,vocab) for x in prompts])
     targets=np.stack([r["video"] for r in val])
-    checkpoint_paths=sorted(a.artifacts_dir.rglob("p5b3b_text_to_video.keras"))
-    if len(checkpoint_paths)!=2:
-        raise RuntimeError(f"Expected exactly 2 frozen P5-B3B checkpoints, found {len(checkpoint_paths)}: {checkpoint_paths}")
+    checkpoints=sorted(a.artifacts_dir.rglob("p5b3b_text_to_video.keras"))
+    if len(checkpoints)!=2:
+        raise RuntimeError(f"Expected exactly 2 frozen P5-B3B checkpoints, found {len(checkpoints)}: {checkpoints}")
     reports=[]
-    for checkpoint in checkpoint_paths:
+    for checkpoint in checkpoints:
         seed_match=re.search(r"seed[_-](17|29)",str(checkpoint))
         seed=int(seed_match.group(1)) if seed_match else None
         model=tf.keras.models.load_model(checkpoint,compile=False)
@@ -111,8 +110,7 @@ def main():
                     "mean_generated_video_change":mae(base,changed_pred),
                     "mean_generated_temporal_change":temporal_mae(base,changed_pred),
                     "mean_original_target_mae":mae(targets[indices],base),
-                    "mean_perturbed_prompt_target_mae_not_interpretable":None,
-                    "note":"Sensitivity only: original target depicts the unmodified prompt, so it is not a correctness target for the edited prompt."
+                    "note":"Sensitivity only: the original target depicts the unmodified prompt, not the edited prompt."
                 }
             else:
                 categories[category]={"eligible_clips":0,"note":"No in-vocabulary substitutions available."}
@@ -134,15 +132,15 @@ def main():
         "phase":"P5-B3C","status":"READ_ONLY_DIAGNOSTIC_COMPLETE",
         "training_performed":False,"checkpoint_modified":False,"checkpoint_promoted":False,
         "tfds_test_split_accessed":False,
-        "dataset":"MOVi-A 128x128; train prefix used only to reconstruct the exact P5-B3B vocabulary; official validation prefix used for evaluation",
+        "dataset":"MOVi-A 128x128; train prefix used only to reconstruct the P5-B3B vocabulary; official validation prefix used for evaluation",
         "train_clips_for_vocabulary":len(train),"official_validation_clips":len(val),
         "inference_inputs":["prompt token IDs only"],
         "diagnostics":"Matched/shuffled/ablated prompts, controlled attribute-word substitutions, frame-change and frozen-pair statistics.",
         "limitations":[
             "Attribute substitutions measure output sensitivity, not semantic correctness; edited prompts have no matching edited ground-truth video.",
-            "The synthetic prompts describe static object attributes and coarse positions, not action captions.",
+            "Synthetic prompts describe static object attributes and coarse positions, not action captions.",
             "Pixel and frame-difference statistics cannot establish perceptual quality, object identity, or coherent motion.",
-            "Human inspection of the generated contact sheets is still required.",
+            "Human inspection of generated contact sheets is still required.",
             "Only named train and official validation splits were loaded; TFDS test was not accessed."
         ],
         "seeds":reports
