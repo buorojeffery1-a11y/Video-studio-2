@@ -37,7 +37,7 @@ jobs:
       - name: Compile audit and run unit tests
         run: |
           python -m py_compile buoron/scripts/audit_movi_p5b4a_trajectory_data.py buoron/scripts/audit_movi_p5b4a2_track_level.py
-          python -m unittest discover -s tests -p 'test_p5b4a2_track_level.py' -v
+          PYTHONPATH=buoron/scripts python -m unittest discover -s tests -p 'test_p5b4a2_track_level.py' -v
       - name: Run read-only MOVi track-level caption audit
         run: |
           python buoron/scripts/audit_movi_p5b4a2_track_level.py \
