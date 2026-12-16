@@ -1,5 +1,5 @@
 name: BUORIN Phase 5 P5-B3A Temporal Data Audit
-"on":
+on:
   workflow_dispatch:
     inputs:
       train_clips:
@@ -20,6 +20,8 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: research/framegen-stage2-batch-01
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
