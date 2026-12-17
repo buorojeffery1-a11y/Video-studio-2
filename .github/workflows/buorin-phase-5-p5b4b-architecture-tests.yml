@@ -32,8 +32,10 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install CPU PyTorch and image dependencies
-        run: python -m pip install --no-cache-dir torch pillow numpy --index-url https://download.pytorch.org/whl/cpu
+      - name: Install CPU PyTorch
+        run: python -m pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Install frame preprocessing dependencies
+        run: python -m pip install --no-cache-dir pillow numpy
       - name: Compile implementation and tests
         run: >-
           python -m compileall -q
