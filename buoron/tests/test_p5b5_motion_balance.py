@@ -1,14 +1,21 @@
+import collections
 import unittest
+
+import torch
 
 from buoron_core.motion_balance import (
     MOTION_PHRASES,
+    build_motion_weighted_sampler,
     compute_motion_sampling_weights,
     motion_class_from_caption,
 )
 
 
-def example(label):
-    return {"caption": "a small red metal sphere " + MOTION_PHRASES[label] + "."}
+def example(label, split="train"):
+    return {
+        "split": split,
+        "caption": "a small red metal sphere " + MOTION_PHRASES[label] + ".",
+    }
 
 
 class P5B5MotionBalanceTests(unittest.TestCase):
@@ -30,13 +37,47 @@ class P5B5MotionBalanceTests(unittest.TestCase):
         weights, _ = compute_motion_sampling_weights(rows)
         self.assertGreater(weights[-1], weights[0])
 
-    def test_cap_limits_raw_weight_ratio(self):
+    def test_cap_limits_weight_ratio(self):
         rows = [example("down") for _ in range(100)] + [example("up")]
         weights, _ = compute_motion_sampling_weights(rows, max_weight=2.0)
-        self.assertLess(weights[-1] / weights[0], 2.01)
+        self.assertLessEqual(weights[-1] / weights[0], 2.001)
+
+    def test_validation_and_mixed_splits_are_rejected(self):
+        with self.assertRaises(ValueError):
+            compute_motion_sampling_weights([example("up", split="validation")])
+        with self.assertRaises(ValueError):
+            compute_motion_sampling_weights([example("down"), example("up", split="test")])
+
+    def test_sampler_oversamples_rare_class_without_changing_dataset(self):
+        rows = [example("down") for _ in range(100)] + [example("up")]
+        generator = torch.Generator().manual_seed(123)
+        sampler, counts = build_motion_weighted_sampler(
+            rows, max_weight=4.0, num_samples=10000, generator=generator
+        )
+        self.assertEqual(len(rows), 101)
+        self.assertEqual(len(sampler), 10000)
+        self.assertEqual(counts, {"up": 1, "down": 100})
+        sampled = list(sampler)
+        self.assertEqual(len(sampled), 10000)
+        self.assertTrue(all(0 <= index < len(rows) for index in sampled))
+        sampled_classes = collections.Counter(rows[index]["caption"] for index in sampled)
+        rare_caption = rows[-1]["caption"]
+        rare_share = sampled_classes[rare_caption] / len(sampled)
+        self.assertGreater(rare_share, 0.025)
+        self.assertLess(rare_share, 0.055)
+
+    def test_sampler_rejects_invalid_sample_count(self):
+        rows = [example("right")]
+        for value in (0, -1, 1.5, True):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                build_motion_weighted_sampler(rows, num_samples=value)
 
     def test_rejects_empty_or_ambiguous_caption(self):
-        for rows in ([], [{"caption": ""}], [{"caption": "object moves left and moves right in the image"}]):
+        for rows in (
+            [],
+            [{"split": "train", "caption": ""}],
+            [{"split": "train", "caption": "object moves left and moves right in the image"}],
+        ):
             with self.subTest(rows=rows), self.assertRaises(ValueError):
                 compute_motion_sampling_weights(rows)
 

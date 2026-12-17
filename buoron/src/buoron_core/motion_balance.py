@@ -1,7 +1,10 @@
-"""Training-only motion-class weighting; no data loading or training."""
+"""Training-only motion-class weighting and sampling; no data loading or training."""
 from collections import Counter
 import math
 import re
+
+from torch.utils.data import WeightedRandomSampler
+
 
 MOTION_PHRASES = {
     "right": "moves right in the image",
@@ -52,15 +55,20 @@ def motion_class_from_caption(caption):
 
 
 def compute_motion_sampling_weights(examples, max_weight=4.0):
-    """Return deterministic capped inverse-square-root weights and class counts.
+    """Return mean-one, capped inverse-square-root weights and ordered class counts.
 
-    Input examples must be training examples. Validation data must not be
-    reweighted. Weights have mean 1.0 and do not duplicate examples.
+    Every record must explicitly belong to the training split. Validation and
+    test records are rejected so they cannot accidentally influence sampling.
+    Weights do not duplicate or modify stored examples.
     """
     if not examples:
         raise ValueError("examples must not be empty")
     if not math.isfinite(max_weight) or max_weight < 1.0:
         raise ValueError("max_weight must be finite and at least 1.0")
+
+    for item in examples:
+        if item.get("split") != "train":
+            raise ValueError("motion sampling weights may only be computed for training examples")
 
     labels = [motion_class_from_caption(item.get("caption")) for item in examples]
     counts = Counter(labels)
@@ -77,3 +85,31 @@ def compute_motion_sampling_weights(examples, max_weight=4.0):
         if label in counts
     }
     return weights, ordered_counts
+
+
+def build_motion_weighted_sampler(
+    examples,
+    max_weight=4.0,
+    num_samples=None,
+    generator=None,
+):
+    """Build a PyTorch replacement sampler for training examples only.
+
+    The underlying dataset remains unchanged. Replacement sampling can draw a
+    rare-direction example more than once in an epoch; this is sampling, not
+    physical dataset duplication. The caller passes the returned sampler to
+    its training DataLoader. Do not use it for validation or test loaders.
+    """
+    weights, counts = compute_motion_sampling_weights(examples, max_weight=max_weight)
+    if num_samples is None:
+        num_samples = len(examples)
+    if isinstance(num_samples, bool) or not isinstance(num_samples, int) or num_samples < 1:
+        raise ValueError("num_samples must be a positive integer")
+
+    sampler = WeightedRandomSampler(
+        weights=weights,
+        num_samples=num_samples,
+        replacement=True,
+        generator=generator,
+    )
+    return sampler, counts
