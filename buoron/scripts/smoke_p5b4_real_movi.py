@@ -35,7 +35,7 @@ def select_distinct_clip_examples(examples, limit: int = 4) -> list[dict]:
     return selected
 
 
-def check_batch(batch, model, split: str) -> dict:
+def check_batch(batch, model, split: str, selected_examples: list[dict]) -> dict:
     batch_size = int(batch["video_target"].shape[0])
     if batch["video_target"].shape != (batch_size, 8, 3, 32, 32):
         raise RuntimeError(f"{split}: unexpected video batch shape {tuple(batch['video_target'].shape)}")
@@ -61,7 +61,7 @@ def check_batch(batch, model, split: str) -> dict:
     return {
         "split": split,
         "examples_forwarded": batch_size,
-        "distinct_clips_forwarded": len(set(batch["clip_index"])) if "clip_index" in batch else None,
+        "distinct_clips_forwarded": len({int(item["clip_index"]) for item in selected_examples}),
         "token_shape": list(batch["token_ids"].shape),
         "video_shape": list(batch["video_target"].shape),
         "trajectory_shape": list(batch["trajectory_target"].shape),
@@ -131,8 +131,8 @@ def main() -> None:
     ).cpu().eval()
 
     checks = [
-        check_batch(train_batch, model, "train"),
-        check_batch(validation_batch, model, "official_validation"),
+        check_batch(train_batch, model, "train", selected_train),
+        check_batch(validation_batch, model, "official_validation", selected_validation),
     ]
     result = {
         "status": "READ_ONLY_REAL_MOVI_PIPELINE_SMOKE_PASSED",
@@ -145,10 +145,14 @@ def main() -> None:
         "train_model_examples_checked": len(train_batch["token_ids"]),
         "validation_model_examples_checked": len(validation_batch["token_ids"]),
         "validation_unknown_token_count": sum(
-            token == tokenizer.UNK_ID
+            len(tokenizer.unknown_tokens(example["caption"]))
             for example in validation_examples
-            for token in example["token_ids"]
         ),
+        "validation_unknown_tokens": sorted({
+            token
+            for example in validation_examples
+            for token in tokenizer.unknown_tokens(example["caption"])
+        }),
         "checks": checks,
         "safeguards": {
             "training_performed": False,

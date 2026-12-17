@@ -89,6 +89,10 @@ class P5B4Tokenizer:
             for token in _split_caption(caption)
         ]
 
+    def unknown_tokens(self, caption: str) -> list[str]:
+        """Return unseen token strings without modifying the train-only vocabulary."""
+        return [token for token in _split_caption(caption) if token not in self.vocabulary]
+
     def __call__(self, caption: str) -> list[int]:
         return self.encode(caption)
 
