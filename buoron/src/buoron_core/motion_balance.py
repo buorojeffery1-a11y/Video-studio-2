@@ -3,9 +3,21 @@ from collections import Counter
 import math
 import re
 
+MOTION_PHRASES = {
+    "right": "moves right in the image",
+    "left": "moves left in the image",
+    "up": "moves upward in the image",
+    "down": "moves downward in the image",
+    "up_left": "moves diagonally up and left in the image",
+    "up_right": "moves diagonally up and right in the image",
+    "down_left": "moves diagonally down and left in the image",
+    "down_right": "moves diagonally down and right in the image",
+}
+
 _DIRECTION_PATTERN = re.compile(
     r"moves\s+(?:(diagonally)\s+)?"
     r"(up|down|left|right)"
+    r"(?:ward)?"
     r"(?:\s+and\s+(up|down|left|right))?",
     re.IGNORECASE,
 )
