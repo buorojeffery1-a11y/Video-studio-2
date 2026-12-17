@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   readonly-smoke:
-    if: __IF__
+    if: ${{ inputs.confirm_readonly == 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
