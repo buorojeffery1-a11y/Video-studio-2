@@ -1,6 +1,7 @@
 import unittest
 
 from buoron_core.p5b4_tokenizer import P5B4Tokenizer
+from buoron_core.movi_track_dataset import build_track_examples
 
 
 class P5B4TokenizerTests(unittest.TestCase):
@@ -27,9 +28,32 @@ class P5B4TokenizerTests(unittest.TestCase):
         tokenizer = P5B4Tokenizer.from_training_examples([
             {"split": "train", "caption": "red sphere moves right"},
         ])
-        encoded = tokenizer.encode("purple sphere moves left")
+        encoded = tokenizer("purple sphere moves left")
         self.assertEqual(encoded[0], tokenizer.UNK_ID)
         self.assertEqual(encoded[-1], tokenizer.UNK_ID)
+
+    def test_tokenizer_plugs_directly_into_track_adapter(self):
+        caption = "red sphere moves right"
+        tokenizer = P5B4Tokenizer.from_training_examples([
+            {"split": "train", "caption": caption},
+        ])
+        rows = [{
+            "split": "train",
+            "clip_index": 2,
+            "objects": [{
+                "object_id": 7,
+                "caption": caption,
+                "centroid_path_normalized": [
+                    [0.1, 0.2], [0.2, 0.2], [0.3, 0.2], [0.4, 0.2],
+                ],
+            }],
+        }]
+        examples = build_track_examples(rows, tokenizer, frame_count=8)
+        self.assertEqual(len(examples), 1)
+        self.assertEqual(examples[0]["token_ids"], tokenizer.encode(caption))
+        self.assertEqual(len(examples[0]["trajectory"]), 8)
+        self.assertEqual(len(examples[0]["visibility"]), 8)
+        self.assertEqual(examples[0]["split"], "train")
 
     def test_round_trip_preserves_encoding(self):
         tokenizer = P5B4Tokenizer.from_training_examples([

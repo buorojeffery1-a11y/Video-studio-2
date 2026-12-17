@@ -89,6 +89,9 @@ class P5B4Tokenizer:
             for token in _split_caption(caption)
         ]
 
+    def __call__(self, caption: str) -> list[int]:
+        return self.encode(caption)
+
     def to_dict(self) -> dict:
         return {
             "format": "p5b4-tokenizer-v1",
