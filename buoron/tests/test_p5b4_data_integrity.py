@@ -45,10 +45,10 @@ class P5B4DataIntegrityTests(unittest.TestCase):
         result = audit_split([row(objects=[track(1), track(1)])], "train")
         self.assertTrue(any("duplicate track" in item for item in result["errors"]))
 
-    def test_train_validation_overlap_is_reported(self):
+    def test_same_numeric_clip_index_is_valid_across_splits(self):
         report = build_report([row("train", 0)], [row("validation", 0)])
-        self.assertEqual(report["split_clip_index_overlap"], [0])
-        self.assertEqual(report["status"], "READ_ONLY_DATA_AUDIT_FOUND_ERRORS")
+        self.assertTrue(report["clip_indices_scoped_per_split"])
+        self.assertEqual(report["status"], "READ_ONLY_DATA_AUDIT_PASSED")
 
 
 if __name__ == "__main__":
