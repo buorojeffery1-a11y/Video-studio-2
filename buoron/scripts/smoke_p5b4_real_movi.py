@@ -115,10 +115,10 @@ def main() -> None:
     train_dataset = P5B4VideoDataset(selected_train, frame_loader, "train")
     validation_dataset = P5B4VideoDataset(selected_validation, frame_loader, "validation")
     train_batch = next(iter(build_p5b4_dataloader(
-        train_dataset, batch_size=2, weighted_training=False
+        train_dataset, batch_size=4, weighted_training=False
     )))
     validation_batch = next(iter(build_p5b4_dataloader(
-        validation_dataset, batch_size=2, weighted_training=False
+        validation_dataset, batch_size=4, weighted_training=False
     )))
 
     model = P5B4TextToMotion(

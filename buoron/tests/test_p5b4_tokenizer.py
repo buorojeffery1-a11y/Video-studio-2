@@ -82,9 +82,6 @@ class P5B4TokenizerTests(unittest.TestCase):
             )
 
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_unknown_tokens_reports_strings_without_changing_vocabulary(self):
         tokenizer = P5B4Tokenizer.from_training_examples([
             {"split": "train", "caption": "red sphere moves right"},
@@ -92,3 +89,7 @@ if __name__ == "__main__":
         before = tokenizer.to_dict()
         self.assertEqual(tokenizer.unknown_tokens("purple sphere moves left"), ["purple", "left"])
         self.assertEqual(tokenizer.to_dict(), before)
+
+
+if __name__ == "__main__":
+    unittest.main()
