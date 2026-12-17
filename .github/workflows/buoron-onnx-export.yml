@@ -2,18 +2,22 @@ name: BUORON ONNX Export and Android CPU Test
 
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'buoron/**'
-      - 'engine/android/buoron/**'
-      - 'engine/android/settings.gradle.kts'
-      - '.github/workflows/buoron-onnx-export.yml'
+    inputs:
+      confirm_export:
+        description: "Set to yes only when checkpoint creation and ONNX export are explicitly approved"
+        required: true
+        type: choice
+        options:
+          - "no"
+          - "yes"
+        default: "no"
 
 permissions:
   contents: read
 
 jobs:
   export-and-verify:
+    if: ${{ inputs.confirm_export == 'yes' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
