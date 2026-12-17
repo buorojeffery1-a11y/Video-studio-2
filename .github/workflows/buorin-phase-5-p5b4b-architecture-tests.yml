@@ -15,6 +15,7 @@ on:
       - "buoron/tests/test_p5b5_motion_balance.py"
       - "buoron/tests/test_p5b4_training_data.py"
       - "buoron/tests/test_p5b4_movi_frame_loader.py"
+      - "buoron/tests/test_p5b4_batch_model_integration.py"
       - ".github/workflows/buorin-phase-5-p5b4b-architecture-tests.yml"
   workflow_dispatch:
 
@@ -49,6 +50,7 @@ jobs:
           buoron/tests/test_p5b5_motion_balance.py
           buoron/tests/test_p5b4_training_data.py
           buoron/tests/test_p5b4_movi_frame_loader.py
+          buoron/tests/test_p5b4_batch_model_integration.py
       - name: Run P5-B4 and P5-B5 architecture and data tests
         working-directory: buoron
         env:
@@ -60,4 +62,5 @@ jobs:
           tests/test_p5b5_motion_balance.py
           tests/test_p5b4_training_data.py
           tests/test_p5b4_movi_frame_loader.py
+          tests/test_p5b4_batch_model_integration.py
           -v
