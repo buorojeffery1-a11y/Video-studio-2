@@ -21,12 +21,27 @@ from buoron_core.text_to_motion import P5B4TextToMotion
 import torch
 
 
+def select_distinct_clip_examples(examples, limit: int = 4) -> list[dict]:
+    selected = []
+    seen_clips = set()
+    for item in examples:
+        clip_index = int(item["clip_index"])
+        if clip_index in seen_clips:
+            continue
+        selected.append(item)
+        seen_clips.add(clip_index)
+        if len(selected) >= limit:
+            break
+    return selected
+
+
 def check_batch(batch, model, split: str) -> dict:
-    if batch["video_target"].shape != (1, 8, 3, 32, 32):
+    batch_size = int(batch["video_target"].shape[0])
+    if batch["video_target"].shape != (batch_size, 8, 3, 32, 32):
         raise RuntimeError(f"{split}: unexpected video batch shape {tuple(batch['video_target'].shape)}")
-    if batch["trajectory_target"].shape != (1, 8, 2):
+    if batch["trajectory_target"].shape != (batch_size, 8, 2):
         raise RuntimeError(f"{split}: unexpected trajectory shape {tuple(batch['trajectory_target'].shape)}")
-    if batch["visibility_target"].shape != (1, 8, 1):
+    if batch["visibility_target"].shape != (batch_size, 8, 1):
         raise RuntimeError(f"{split}: unexpected visibility shape {tuple(batch['visibility_target'].shape)}")
     with torch.inference_mode():
         prediction = model(batch["token_ids"])
@@ -45,6 +60,8 @@ def check_batch(batch, model, split: str) -> dict:
             raise RuntimeError(f"{split}: model produced non-finite {key} values")
     return {
         "split": split,
+        "examples_forwarded": batch_size,
+        "distinct_clips_forwarded": len(set(batch["clip_index"])) if "clip_index" in batch else None,
         "token_shape": list(batch["token_ids"].shape),
         "video_shape": list(batch["video_target"].shape),
         "trajectory_shape": list(batch["trajectory_target"].shape),
@@ -91,13 +108,17 @@ def main() -> None:
         "validation": args.validation_clips,
     }, frame_count=8, image_size=32, cache_size=4)
 
-    train_dataset = P5B4VideoDataset(train_examples[:1], frame_loader, "train")
-    validation_dataset = P5B4VideoDataset(validation_examples[:1], frame_loader, "validation")
+    selected_train = select_distinct_clip_examples(train_examples)
+    selected_validation = select_distinct_clip_examples(validation_examples)
+    if len(selected_train) < 2 or len(selected_validation) < 2:
+        raise RuntimeError("each split needs at least two distinct clips for the multi-clip smoke")
+    train_dataset = P5B4VideoDataset(selected_train, frame_loader, "train")
+    validation_dataset = P5B4VideoDataset(selected_validation, frame_loader, "validation")
     train_batch = next(iter(build_p5b4_dataloader(
-        train_dataset, batch_size=1, weighted_training=False
+        train_dataset, batch_size=2, weighted_training=False
     )))
     validation_batch = next(iter(build_p5b4_dataloader(
-        validation_dataset, batch_size=1, weighted_training=False
+        validation_dataset, batch_size=2, weighted_training=False
     )))
 
     model = P5B4TextToMotion(
@@ -121,6 +142,8 @@ def main() -> None:
         "train_captioned_tracks": len(train_records),
         "official_validation_captioned_tracks": len(report["official_validation"]["track_examples"]),
         "tokenizer_vocab_size": tokenizer.vocab_size,
+        "train_model_examples_checked": len(train_batch["token_ids"]),
+        "validation_model_examples_checked": len(validation_batch["token_ids"]),
         "validation_unknown_token_count": sum(
             token == tokenizer.UNK_ID
             for example in validation_examples
