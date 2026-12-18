@@ -44,7 +44,8 @@ jobs:
           import tensorflow_metadata
           print("protobuf", google.protobuf.__version__)
           print("tensorflow-datasets", tfds.__version__)
-          print("tensorflow-metadata", tensorflow_metadata.__version__)
+          from importlib.metadata import version
+print("tensorflow-metadata", version("tensorflow-metadata"))
           PY
       - name: Retrieve approved P5-B4 pilot artifact
         uses: actions/download-artifact@v4
