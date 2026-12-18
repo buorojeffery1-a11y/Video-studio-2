@@ -7,21 +7,18 @@ import json
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageSequence
 
 
 def inspect(path: Path, contact_sheet: Path, report_path: Path) -> dict:
     with Image.open(path) as source:
-        frames = [frame.convert("RGB").copy() for frame in __import__("PIL").ImageSequence.Iterator(source)]
+        frames = [frame.convert("RGB").copy() for frame in ImageSequence.Iterator(source)]
     if not frames:
         raise ValueError("Preview contains no frames")
     arrays = [np.asarray(frame, dtype=np.float32) / 255.0 for frame in frames]
     frame_means = [float(a.mean()) for a in arrays]
     frame_std = [float(a.std()) for a in arrays]
-    adjacent = [
-        float(np.abs(arrays[i] - arrays[i - 1]).mean())
-        for i in range(1, len(arrays))
-    ]
+    adjacent = [float(np.abs(arrays[i] - arrays[i - 1]).mean()) for i in range(1, len(arrays))]
     signatures = {a.tobytes() for a in arrays}
     width, height = frames[0].size
     cols = min(4, len(frames))
@@ -30,15 +27,13 @@ def inspect(path: Path, contact_sheet: Path, report_path: Path) -> dict:
     sheet = Image.new("RGB", (cols * thumb_w, rows * (thumb_h + 24)), "white")
     draw = ImageDraw.Draw(sheet)
     for i, frame in enumerate(frames):
-        thumb = frame.resize((thumb_w, thumb_h))
         x, y = (i % cols) * thumb_w, (i // cols) * (thumb_h + 24)
-        sheet.paste(thumb, (x, y))
+        sheet.paste(frame.resize((thumb_w, thumb_h)), (x, y))
         draw.text((x + 6, y + thumb_h + 4), f"Frame {i}", fill="black")
     contact_sheet.parent.mkdir(parents=True, exist_ok=True)
     sheet.save(contact_sheet)
     result = {
         "status": "P5B6_PREVIEW_DIAGNOSTICS_COMPLETE",
-        "input": str(path),
         "frame_count": len(frames),
         "resolution": [width, height],
         "unique_frame_ratio": round(len(signatures) / len(frames), 6),
