@@ -1,7 +1,9 @@
 import unittest
 from unittest.mock import patch
+from unittest.mock import patch
 
 import torch
+import scripts.evaluate_p5b4_checkpoint as evaluator
 
 from buoron_core.p5b4_tokenizer import P5B4Tokenizer
 from buoron_core.text_to_motion import P5B4TextToMotion
@@ -9,6 +11,7 @@ from scripts.evaluate_p5b4_checkpoint import (
     build_model_from_checkpoint,
     bootstrap_mean_ci,
     flip_direction_caption,
+    evaluate_model,
     validate_checkpoint_payload,
 )
 
@@ -57,6 +60,42 @@ class P5B4EvaluationRunnerTests(unittest.TestCase):
         paired_deltas = [flipped - original for original, flipped in successful_pairs]
         self.assertEqual(paired_deltas, [0.5, 3.0])
         self.assertNotEqual(paired_deltas, [1.5 - 1.0, 103.0 - 10.0])
+
+    def test_evaluate_model_executes_and_tracks_only_successful_flips(self):
+        tokenizer = P5B4Tokenizer.from_training_examples([
+            {"split": "train", "caption": "a red cube moves right in the image"}
+        ])
+        examples = [
+            {"split": "validation", "clip_index": 0, "object_id": 1,
+             "caption": "a red cube remains still", "visibility": [True] * 8},
+            {"split": "validation", "clip_index": 1, "object_id": 2,
+             "caption": "a red cube moves right in the image", "visibility": [True] * 8},
+        ]
+        batch = {
+            "token_ids": torch.ones((2, 4), dtype=torch.long),
+            "trajectory_target": torch.zeros((2, 8, 2), dtype=torch.float32),
+            "visibility_target": torch.ones((2, 8), dtype=torch.float32),
+        }
+
+        class FakeModel:
+            def eval(self):
+                return self
+
+            def __call__(self, token_ids):
+                count = token_ids.shape[0]
+                return {
+                    "trajectory": torch.zeros((count, 8, 2), dtype=torch.float32),
+                    "visibility": torch.full((count, 8), 0.9, dtype=torch.float32),
+                }
+
+        with patch.object(evaluator, "P5B4VideoDataset", return_value=object()):
+            with patch.object(evaluator, "build_p5b4_dataloader", return_value=[batch]):
+                result = evaluate_model(FakeModel(), tokenizer, examples, frame_loader=object())
+
+        self.assertEqual(result["examples_evaluated"], 2)
+        self.assertEqual(result["direction_flip_evaluated"], 1)
+        self.assertEqual(result["direction_flip_skipped"], 1)
+        self.assertEqual(result["direction_flip_minus_original_mae"]["n"], 1)
 
     def test_bootstrap_is_deterministic_and_reports_interval(self):
         first = bootstrap_mean_ci([1.0, 2.0, 3.0], seed=29)
