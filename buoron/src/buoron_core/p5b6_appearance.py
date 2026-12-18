@@ -107,12 +107,7 @@ def temporal_consistency_loss(video: torch.Tensor) -> torch.Tensor:
 
 
 def temporal_difference_loss(prediction: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
-    """Match motion changes between adjacent frames without suppressing motion.
-
-    Both inputs must be RGB clips [B,T,3,H,W]. Unlike a zero-motion
-    smoothness penalty, this compares predicted temporal differences with the
-    real target differences.
-    """
+    """Match motion changes between adjacent frames without suppressing motion."""
     if prediction.shape != target.shape or prediction.ndim != 5 or prediction.shape[2] != 3:
         raise ValueError("prediction and target must share [B,T,3,H,W] shape")
     if prediction.shape[1] < 2:
@@ -126,6 +121,33 @@ def spatial_gradient_loss(prediction: torch.Tensor, target: torch.Tensor) -> tor
     """Match horizontal and vertical image gradients to preserve edges/textures."""
     if prediction.shape != target.shape or prediction.ndim != 5 or prediction.shape[2] != 3:
         raise ValueError("prediction and target must share [B,T,3,H,W] shape")
-    pred_dx, target_dx = prediction[..., :, 1:] - prediction[..., :, :-1], target[..., :, 1:] - target[..., :, :-1]
-    pred_dy, target_dy = prediction[..., 1:, :] - prediction[..., :-1, :], target[..., 1:, :] - target[..., :-1, :]
+    pred_dx = prediction[..., :, 1:] - prediction[..., :, :-1]
+    target_dx = target[..., :, 1:] - target[..., :, :-1]
+    pred_dy = prediction[..., 1:, :] - prediction[..., :-1, :]
+    target_dy = target[..., 1:, :] - target[..., :-1, :]
     return F.l1_loss(pred_dx, target_dx) + F.l1_loss(pred_dy, target_dy)
+
+
+def p5b6_reconstruction_loss(
+    prediction: torch.Tensor,
+    target: torch.Tensor,
+    *,
+    pixel_weight: float = 1.0,
+    temporal_weight: float = 0.25,
+    spatial_weight: float = 0.1,
+) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
+    """Composite RGB reconstruction objective that explicitly preserves motion.
+
+    The temporal term matches adjacent-frame differences to the target rather
+    than minimizing motion magnitude. All terms remain differentiable.
+    """
+    if prediction.shape != target.shape or prediction.ndim != 5 or prediction.shape[2] != 3:
+        raise ValueError("prediction and target must share [B,T,3,H,W] shape")
+    weights = (pixel_weight, temporal_weight, spatial_weight)
+    if any(not torch.isfinite(torch.tensor(w)).item() or w < 0 for w in weights):
+        raise ValueError("loss weights must be finite and non-negative")
+    pixel = F.l1_loss(prediction, target)
+    temporal = temporal_difference_loss(prediction, target)
+    spatial = spatial_gradient_loss(prediction, target)
+    total = pixel_weight * pixel + temporal_weight * temporal + spatial_weight * spatial
+    return total, {"pixel": pixel, "temporal_difference": temporal, "spatial_gradient": spatial}

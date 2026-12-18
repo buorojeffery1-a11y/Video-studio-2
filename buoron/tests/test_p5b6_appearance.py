@@ -7,8 +7,8 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from buoron_core.p5b6_appearance import (
-    P5B6AppearanceDecoder, spatial_gradient_loss, temporal_consistency_loss,
-    temporal_difference_loss,
+    P5B6AppearanceDecoder, p5b6_reconstruction_loss, spatial_gradient_loss,
+    temporal_consistency_loss, temporal_difference_loss,
 )
 from buoron_core.p5b6_model import P5B6TextToVideo
 
@@ -39,14 +39,23 @@ class P5B6AppearanceTests(unittest.TestCase):
     def test_temporal_difference_loss_preserves_target_motion(self):
         target = torch.zeros(1, 3, 3, 8, 8)
         target[:, 1:] = 0.4
-        prediction = target.clone()
-        self.assertAlmostEqual(float(temporal_difference_loss(prediction, target)), 0.0, places=7)
-        still_prediction = torch.zeros_like(target)
-        self.assertGreater(float(temporal_difference_loss(still_prediction, target)), 0.0)
+        self.assertAlmostEqual(float(temporal_difference_loss(target, target)), 0.0, places=7)
+        self.assertGreater(float(temporal_difference_loss(torch.zeros_like(target), target)), 0.0)
 
     def test_spatial_gradient_loss_is_zero_for_identical_video(self):
         video = torch.rand(2, 3, 3, 16, 16)
         self.assertAlmostEqual(float(spatial_gradient_loss(video, video)), 0.0, places=7)
+
+    def test_composite_reconstruction_loss_is_differentiable(self):
+        prediction = torch.rand(2, 3, 3, 16, 16, requires_grad=True)
+        target = torch.rand_like(prediction)
+        total, parts = p5b6_reconstruction_loss(prediction, target)
+        self.assertEqual(set(parts), {"pixel", "temporal_difference", "spatial_gradient"})
+        self.assertTrue(torch.isfinite(total))
+        total.backward()
+        self.assertIsNotNone(prediction.grad)
+        with self.assertRaises(ValueError):
+            p5b6_reconstruction_loss(prediction, target, temporal_weight=-1)
 
     def test_full_model_uses_new_appearance_decoder(self):
         model = P5B6TextToVideo(
