@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from buoron_core.movi_a_frames import MOViAFrameLoader
 from buoron_core.movi_track_dataset import build_track_examples_from_audit_report
 from buoron_core.p5b4_metrics import masked_trajectory_mae, visibility_metrics
+from buoron_core.motion_balance import motion_class_from_caption
 from buoron_core.p5b4_tokenizer import P5B4Tokenizer
 from buoron_core.p5b4_training_data import P5B4VideoDataset, build_p5b4_dataloader
 from buoron_core.text_to_motion import P5B4TextToMotion
@@ -111,6 +112,33 @@ def _pad_token_rows(rows: list[list[int]]) -> torch.Tensor:
     return result
 
 
+def trajectory_direction_class(trajectory: torch.Tensor, visibility: torch.Tensor) -> str:
+    """Classify the visible start-to-end displacement in image coordinates.
+
+    Positive x is right and positive y is down. A stationary prediction is
+    kept as its own class so it cannot accidentally count as a correct move.
+    """
+    points = torch.as_tensor(trajectory).detach().cpu()
+    visible = torch.as_tensor(visibility).detach().cpu().bool().reshape(-1)
+    if points.ndim != 2 or points.shape[-1] != 2 or points.shape[0] != visible.numel():
+        raise ValueError("trajectory and visibility must have matching [T,2]/[T] shapes")
+    indices = torch.nonzero(visible, as_tuple=False).flatten()
+    if indices.numel() < 2:
+        return "insufficient_visible_points"
+    delta = points[indices[-1]] - points[indices[0]]
+    dx, dy = float(delta[0]), float(delta[1])
+    epsilon = 1e-4
+    x_sign = 1 if dx > epsilon else (-1 if dx < -epsilon else 0)
+    y_sign = 1 if dy > epsilon else (-1 if dy < -epsilon else 0)
+    labels = {
+        (1, 0): "right", (-1, 0): "left", (0, -1): "up", (0, 1): "down",
+        (-1, -1): "up_left", (1, -1): "up_right",
+        (-1, 1): "down_left", (1, 1): "down_right",
+        (0, 0): "stationary",
+    }
+    return labels[(x_sign, y_sign)]
+
+
 def evaluate_model(
     model: P5B4TextToMotion,
     tokenizer: P5B4Tokenizer,
@@ -130,10 +158,16 @@ def evaluate_model(
     flipped_maes: list[float] = []
     paired_deltas: list[float] = []
     baseline_maes: list[float] = []
+    shuffled_caption_maes: list[float] = []
+    shuffled_caption_deltas: list[float] = []
+    direction_classes = ("right", "left", "up", "down", "up_left", "up_right", "down_left", "down_right")
+    direction_class_stats = {label: {"count": 0, "correct": 0, "target_caption_match": 0, "confusion": {}} for label in direction_classes}
     all_visibility_probabilities = []
     all_visibility_targets = []
     per_example = []
     cursor = 0
+    shuffle_offset = 1 + (seed % (len(examples) - 1)) if len(examples) > 1 else None
+    shuffled_caption_skipped = len(examples) if shuffle_offset is None else 0
 
     model.eval()
     with torch.inference_mode():
@@ -148,6 +182,39 @@ def evaluate_model(
                 baseline = masked_trajectory_mae(torch.full_like(target, 0.5), target, mask)
                 original_maes.append(mae)
                 baseline_maes.append(baseline)
+
+                # Deterministic cyclic permutation: each target keeps its own video
+                # and trajectory, but receives another validation example's caption.
+                shuffled_mae = None
+                shuffled_status = "single_example_no_permutation" if shuffle_offset is None else "same_caption_skipped"
+                if shuffle_offset is not None:
+                    shuffled_item = examples[(cursor + index + shuffle_offset) % len(examples)]
+                    if shuffled_item["caption"] != item["caption"]:
+                        shuffled_tokens = _pad_token_rows([tokenizer.encode(shuffled_item["caption"])])
+                        shuffled_prediction = model(shuffled_tokens)
+                        shuffled_mae = masked_trajectory_mae(
+                            shuffled_prediction["trajectory"], target, mask
+                        )
+                        shuffled_caption_maes.append(shuffled_mae)
+                        shuffled_caption_deltas.append(shuffled_mae - mae)
+                        shuffled_status = "evaluated"
+                    else:
+                        shuffled_caption_skipped += 1
+
+                expected_direction = None
+                predicted_direction = trajectory_direction_class(pred[0], mask[0])
+                target_direction = trajectory_direction_class(target[0], mask[0])
+                try:
+                    expected_direction = motion_class_from_caption(item["caption"])
+                except ValueError:
+                    pass
+                if expected_direction in direction_class_stats:
+                    stats = direction_class_stats[expected_direction]
+                    stats["count"] += 1
+                    stats["correct"] += int(predicted_direction == expected_direction)
+                    stats["target_caption_match"] += int(target_direction == expected_direction)
+                    stats["confusion"][predicted_direction] = stats["confusion"].get(predicted_direction, 0) + 1
+
                 try:
                     flipped_caption = flip_direction_caption(item["caption"])
                     flipped_ids = tokenizer.encode(flipped_caption)
@@ -170,6 +237,11 @@ def evaluate_model(
                     "center_baseline_mae": baseline,
                     "direction_flip_mae": flipped_mae,
                     "direction_flip_status": flip_status,
+                    "shuffled_caption_mae": shuffled_mae,
+                    "shuffled_caption_status": shuffled_status,
+                    "expected_direction_class": expected_direction,
+                    "predicted_direction_class": predicted_direction,
+                    "target_direction_class": target_direction,
                 })
             all_visibility_probabilities.append(prediction["visibility"].cpu())
             all_visibility_targets.append(batch["visibility_target"].cpu())
@@ -182,6 +254,16 @@ def evaluate_model(
         torch.cat(all_visibility_targets, dim=0),
         threshold=threshold,
     )
+    direction_breakdown = {
+        label: {
+            "count": stats["count"],
+            "correct": stats["correct"],
+            "accuracy": (stats["correct"] / stats["count"]) if stats["count"] else None,
+            "target_caption_agreement": (stats["target_caption_match"] / stats["count"]) if stats["count"] else None,
+            "prediction_confusion": stats["confusion"],
+        }
+        for label, stats in direction_class_stats.items()
+    }
     return {
         "examples_evaluated": len(examples),
         "visible_points_evaluated": int(sum(
@@ -193,6 +275,11 @@ def evaluate_model(
         "direction_flip_minus_original_mae": bootstrap_mean_ci(paired_deltas, seed=seed),
         "direction_flip_evaluated": len(flipped_maes),
         "direction_flip_skipped": len(examples) - len(flipped_maes),
+        "shuffled_caption_minus_original_mae": bootstrap_mean_ci(shuffled_caption_deltas, seed=seed + 1),
+        "shuffled_caption_evaluated": len(shuffled_caption_maes),
+        "shuffled_caption_skipped": shuffled_caption_skipped,
+        "direction_class_accuracy": direction_breakdown,
+        "direction_class_examples": sum(item["count"] for item in direction_breakdown.values()),
         "per_example": per_example,
     }
 

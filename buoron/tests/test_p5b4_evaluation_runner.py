@@ -12,6 +12,7 @@ from scripts.evaluate_p5b4_checkpoint import (
     bootstrap_mean_ci,
     flip_direction_caption,
     evaluate_model,
+    trajectory_direction_class,
     validate_checkpoint_payload,
 )
 
@@ -96,6 +97,20 @@ class P5B4EvaluationRunnerTests(unittest.TestCase):
         self.assertEqual(result["direction_flip_evaluated"], 1)
         self.assertEqual(result["direction_flip_skipped"], 1)
         self.assertEqual(result["direction_flip_minus_original_mae"]["n"], 1)
+        self.assertEqual(result["shuffled_caption_evaluated"], 2)
+        self.assertEqual(result["shuffled_caption_minus_original_mae"]["n"], 2)
+        self.assertEqual(result["direction_class_examples"], 1)
+        self.assertEqual(result["direction_class_accuracy"]["right"]["count"], 1)
+        self.assertEqual(result["direction_class_accuracy"]["right"]["accuracy"], 0.0)
+
+    def test_trajectory_direction_class_uses_image_coordinate_axes(self):
+        right = torch.tensor([[0.1, 0.5], [0.8, 0.5]])
+        up_left = torch.tensor([[0.8, 0.8], [0.2, 0.2]])
+        stationary = torch.tensor([[0.4, 0.4], [0.4, 0.4]])
+        visible = torch.tensor([True, True])
+        self.assertEqual(trajectory_direction_class(right, visible), "right")
+        self.assertEqual(trajectory_direction_class(up_left, visible), "up_left")
+        self.assertEqual(trajectory_direction_class(stationary, visible), "stationary")
 
     def test_bootstrap_is_deterministic_and_reports_interval(self):
         first = bootstrap_mean_ci([1.0, 2.0, 3.0], seed=29)
