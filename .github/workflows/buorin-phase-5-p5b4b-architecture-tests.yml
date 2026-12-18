@@ -11,6 +11,7 @@ on:
       - "buoron/src/buoron_core/p5b4_training_data.py"
       - "buoron/src/buoron_core/movi_a_frames.py"
       - "buoron/src/buoron_core/p5b4_tokenizer.py"
+      - "buoron/src/buoron_core/p5b4_metrics.py"
       - "buoron/tests/test_p5b4_text_to_motion.py"
       - "buoron/tests/test_p5b4e_movi_track_dataset.py"
       - "buoron/tests/test_p5b5_motion_balance.py"
@@ -18,6 +19,7 @@ on:
       - "buoron/tests/test_p5b4_movi_frame_loader.py"
       - "buoron/tests/test_p5b4_batch_model_integration.py"
       - "buoron/tests/test_p5b4_tokenizer.py"
+      - "buoron/tests/test_p5b4_metrics.py"
       - ".github/workflows/buorin-phase-5-p5b4b-architecture-tests.yml"
   workflow_dispatch:
 
@@ -48,13 +50,8 @@ jobs:
           buoron/src/buoron_core/p5b4_training_data.py
           buoron/src/buoron_core/movi_a_frames.py
           buoron/src/buoron_core/p5b4_tokenizer.py
-          buoron/tests/test_p5b4_text_to_motion.py
-          buoron/tests/test_p5b4e_movi_track_dataset.py
-          buoron/tests/test_p5b5_motion_balance.py
-          buoron/tests/test_p5b4_training_data.py
-          buoron/tests/test_p5b4_movi_frame_loader.py
-          buoron/tests/test_p5b4_batch_model_integration.py
-          buoron/tests/test_p5b4_tokenizer.py
+          buoron/src/buoron_core/p5b4_metrics.py
+          buoron/tests
       - name: Run P5-B4 and P5-B5 architecture and data tests
         working-directory: buoron
         env:
@@ -68,4 +65,5 @@ jobs:
           tests/test_p5b4_movi_frame_loader.py
           tests/test_p5b4_batch_model_integration.py
           tests/test_p5b4_tokenizer.py
+          tests/test_p5b4_metrics.py
           -v
