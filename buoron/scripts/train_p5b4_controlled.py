@@ -220,6 +220,7 @@ def run_training(
     model = P5B4TextToMotion(**config).cpu()
     optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE)
     history = []
+    validation_history = []
     iterator = iter(train_loader)
 
     for step in range(1, MAX_STEPS + 1):
@@ -245,8 +246,15 @@ def run_training(
                 "visibility_loss": float(parts["visibility"].item()),
                 "video_loss": float(parts["video"].item()),
             })
+            # Validation snapshots are inference-only and never feed optimizer updates.
+            validation_snapshot = _validate_epoch(model, validation_loader)
+            validation_history.append({"step": step, **validation_snapshot})
 
-    validation_metrics = _validate_epoch(model, validation_loader)
+    if not validation_history:
+        raise RuntimeError("training completed without a validation snapshot")
+    validation_metrics = {
+        key: value for key, value in validation_history[-1].items() if key != "step"
+    }
     metadata = {
         "experiment_id": "p5b4-controlled-pilot-seed-17",
         "source_commit": source_commit,
@@ -270,6 +278,7 @@ def run_training(
     result = {
         "status": "TRAINING_COMPLETE_RESEARCH_ONLY",
         "training_history": history,
+        "validation_history": validation_history,
         "validation": validation_metrics,
         "checkpoint": str(output_checkpoint),
         "metadata": metadata,
