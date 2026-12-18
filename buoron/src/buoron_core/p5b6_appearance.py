@@ -93,12 +93,33 @@ class P5B6AppearanceDecoder(nn.Module):
 
 
 def temporal_consistency_loss(video: torch.Tensor) -> torch.Tensor:
-    """Penalize abrupt frame-to-frame changes; zero for single-frame clips."""
+    """Penalize abrupt frame-to-frame changes; zero for single-frame clips.
+
+    This is a conservative smoothness regularizer. Prefer temporal_difference
+    reconstruction when training on moving target videos so real motion is not
+    incorrectly pushed toward still frames.
+    """
     if video.ndim != 5 or video.shape[2] != 3:
         raise ValueError("video must have shape [B,T,3,H,W]")
     if video.shape[1] < 2:
         return video.sum() * 0.0
     return (video[:, 1:] - video[:, :-1]).abs().mean()
+
+
+def temporal_difference_loss(prediction: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+    """Match motion changes between adjacent frames without suppressing motion.
+
+    Both inputs must be RGB clips [B,T,3,H,W]. Unlike a zero-motion
+    smoothness penalty, this compares predicted temporal differences with the
+    real target differences.
+    """
+    if prediction.shape != target.shape or prediction.ndim != 5 or prediction.shape[2] != 3:
+        raise ValueError("prediction and target must share [B,T,3,H,W] shape")
+    if prediction.shape[1] < 2:
+        return prediction.sum() * 0.0
+    pred_delta = prediction[:, 1:] - prediction[:, :-1]
+    target_delta = target[:, 1:] - target[:, :-1]
+    return F.l1_loss(pred_delta, target_delta)
 
 
 def spatial_gradient_loss(prediction: torch.Tensor, target: torch.Tensor) -> torch.Tensor:

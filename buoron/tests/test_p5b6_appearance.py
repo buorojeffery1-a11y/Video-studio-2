@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from buoron_core.p5b6_appearance import (
     P5B6AppearanceDecoder, spatial_gradient_loss, temporal_consistency_loss,
+    temporal_difference_loss,
 )
 from buoron_core.p5b6_model import P5B6TextToVideo
 
@@ -34,6 +35,14 @@ class P5B6AppearanceTests(unittest.TestCase):
         changing = torch.stack((torch.zeros(3, 8, 8), torch.ones(3, 8, 8))).unsqueeze(0)
         self.assertEqual(float(temporal_consistency_loss(still)), 0.0)
         self.assertGreater(float(temporal_consistency_loss(changing)), 0.0)
+
+    def test_temporal_difference_loss_preserves_target_motion(self):
+        target = torch.zeros(1, 3, 3, 8, 8)
+        target[:, 1:] = 0.4
+        prediction = target.clone()
+        self.assertAlmostEqual(float(temporal_difference_loss(prediction, target)), 0.0, places=7)
+        still_prediction = torch.zeros_like(target)
+        self.assertGreater(float(temporal_difference_loss(still_prediction, target)), 0.0)
 
     def test_spatial_gradient_loss_is_zero_for_identical_video(self):
         video = torch.rand(2, 3, 3, 16, 16)
