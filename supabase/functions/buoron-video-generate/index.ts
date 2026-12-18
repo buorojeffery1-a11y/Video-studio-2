@@ -27,6 +27,7 @@ Deno.serve(async (req: Request) => {
   const { data: { user }, error: authError } = await sb.auth.getUser();
   if (authError || !user) return reply({ error: "Your sign-in session is invalid. Please sign in again." }, 401);
 
+  let activeJobId = "";
   try {
     const body = await req.json();
     const action = String(body.action || "");
@@ -38,6 +39,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const jobId = String(body.jobId || "");
+    activeJobId = jobId;
     if (!jobId) return reply({ error: "A generation job ID is required." }, 400);
     const { data: job, error: readError } = await sb.from("generation_jobs")
       .select("id,user_id,provider,prompt,status,output_path")
@@ -83,7 +85,11 @@ Deno.serve(async (req: Request) => {
     return reply({ status: "completed", progress: 100, videoUrl: signed.signedUrl });
   } catch (error) {
     const message = error instanceof Error ? error.message : "BUORON generation failed.";
-    const jobId = (() => { try { return ""; } catch { return ""; } })();
+    if (activeJobId) {
+      await sb.from("generation_jobs").update({
+        status: "failed", progress: 0, error_message: message.slice(0, 1000),
+      }).eq("id", activeJobId).eq("user_id", user.id);
+    }
     return reply({ error: message }, 502);
   }
 });
