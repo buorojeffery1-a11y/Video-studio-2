@@ -5,16 +5,16 @@ const config: Config = {
     extend: {
       colors: {
         studio: {
-          bg: "#090b12",
-          panel: "#111521",
-          line: "#222a3b",
-          muted: "#8790a5",
-          teal: "#51e0c1",
-          violet: "#9a83ff"
+          bg: "#FAF9FF",
+          panel: "#FFFFFF",
+          line: "#E8E2F5",
+          muted: "#766D88",
+          teal: "#5B2BEA",
+          violet: "#5B2BEA"
         }
       },
       boxShadow: {
-        glow: "0 0 50px rgba(81,224,193,.12)"
+        glow: "0 8px 28px rgba(43,24,87,.08)"
       }
     }
   },
