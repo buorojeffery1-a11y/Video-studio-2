@@ -37,7 +37,15 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r buoron/requirements.txt
-          python -m pip install "tensorflow-cpu==2.15.1" "tensorflow-datasets==4.9.4"
+          python -m pip install "tensorflow-cpu==2.15.1" "tensorflow-datasets==4.9.4" "tensorflow-metadata==1.15.0" "protobuf==4.25.9"
+          python - <<'PY'
+          import google.protobuf
+          import tensorflow_datasets as tfds
+          import tensorflow_metadata
+          print("protobuf", google.protobuf.__version__)
+          print("tensorflow-datasets", tfds.__version__)
+          print("tensorflow-metadata", tensorflow_metadata.__version__)
+          PY
       - name: Retrieve approved P5-B4 pilot artifact
         uses: actions/download-artifact@v4
         with:
@@ -52,8 +60,7 @@ jobs:
           python - <<'PY'
           import json
           from pathlib import Path
-          p = Path("artifacts/p5b4-pilot/p5b4_runner_audit.json")
-          audit = json.loads(p.read_text())
+          audit = json.loads(Path("artifacts/p5b4-pilot/p5b4_runner_audit.json").read_text())
           assert audit["safeguards"]["tfds_test_split_accessed"] is False
           assert len(audit["train"]["track_examples"]) == 265
           assert len(audit["official_validation"]["track_examples"]) == 54
