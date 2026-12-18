@@ -148,8 +148,7 @@ def evaluate_model(
                 baseline = masked_trajectory_mae(torch.full_like(target, 0.5), target, mask)
                 original_maes.append(mae)
                 baseline_maes.append(baseline)
-                original_batch_mae.append(mae)
-                try:
+                    try:
                     flipped_caption = flip_direction_caption(item["caption"])
                     flipped_ids = tokenizer.encode(flipped_caption)
                     flipped_tokens = _pad_token_rows([flipped_ids])
