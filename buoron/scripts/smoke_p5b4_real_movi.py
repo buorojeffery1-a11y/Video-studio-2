@@ -35,6 +35,34 @@ def select_distinct_clip_examples(examples, limit: int = 4) -> list[dict]:
     return selected
 
 
+def build_runner_audit_report(train_rows: list[dict], validation_rows: list[dict]) -> dict:
+    """Build the complete train/validation-only report consumed by the dry-run runner."""
+    train_keys = {(row["split"], row["clip_index"]) for row in train_rows}
+    validation_keys = {(row["split"], row["clip_index"]) for row in validation_rows}
+    if not train_keys or not validation_keys:
+        raise ValueError("both train and official-validation rows are required")
+    if not train_keys.isdisjoint(validation_keys):
+        raise ValueError("train and official-validation clip keys overlap")
+    if any(split != "train" for split, _ in train_keys):
+        raise ValueError("training rows contain a non-training split")
+    if any(split != "validation" for split, _ in validation_keys):
+        raise ValueError("official-validation rows contain a different split")
+
+    return {
+        "dataset": "movi_a/128x128",
+        "train": summarize(train_rows),
+        "official_validation": summarize(validation_rows),
+        "safeguards": {
+            "training_performed": False,
+            "model_loaded_or_created": False,
+            "optimizer_created": False,
+            "checkpoint_written_or_modified": False,
+            "tfds_test_split_accessed": False,
+            "splits_read": ["train", "validation"],
+        },
+    }
+
+
 def check_batch(batch, model, split: str, selected_examples: list[dict]) -> dict:
     batch_size = int(batch["video_target"].shape[0])
     if batch["video_target"].shape != (batch_size, 8, 3, 32, 32):
@@ -74,6 +102,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--train-clips", type=int, default=64)
     parser.add_argument("--validation-clips", type=int, default=16)
+    parser.add_argument(
+        "--audit-report",
+        type=Path,
+        default=None,
+        help="Optional path for the complete train/validation-only track report used by the guarded dry-run runner.",
+    )
     args = parser.parse_args()
     if args.train_clips < 2 or args.validation_clips < 2:
         parser.error("both split prefixes must contain at least two clips")
@@ -81,20 +115,26 @@ def main() -> None:
     print("Loading only MOVi-A train and official validation prefixes.", flush=True)
     train_rows = load_split("train", args.train_clips)
     validation_rows = load_split("validation", args.validation_clips)
-    train_keys = {(row["split"], row["clip_index"]) for row in train_rows}
-    validation_keys = {(row["split"], row["clip_index"]) for row in validation_rows}
-    if not train_keys.isdisjoint(validation_keys):
-        raise RuntimeError("train and official-validation clip keys overlap")
+    report = build_runner_audit_report(train_rows, validation_rows)
 
-    report = {
-        "train": summarize(train_rows),
-        "official_validation": summarize(validation_rows),
-    }
     train_records = report["train"]["track_examples"]
     if not train_records:
         raise RuntimeError("sampled train prefix produced no captioned object tracks")
     if not report["official_validation"]["track_examples"]:
         raise RuntimeError("sampled official-validation prefix produced no captioned object tracks")
+
+    if args.audit_report is not None:
+        args.audit_report.parent.mkdir(parents=True, exist_ok=True)
+        args.audit_report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        print(
+            json.dumps({
+                "audit_report_written": str(args.audit_report),
+                "train_captioned_tracks": len(train_records),
+                "validation_captioned_tracks": len(report["official_validation"]["track_examples"]),
+                "tfds_test_split_accessed": False,
+            }),
+            flush=True,
+        )
 
     tokenizer = P5B4Tokenizer.from_training_examples(train_records)
     examples = build_track_examples_from_audit_report(report, tokenizer, frame_count=8)

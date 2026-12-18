@@ -37,18 +37,23 @@ jobs:
           tensorflow-metadata==1.15.0
           tensorflow-io-gcs-filesystem==0.37.1
           pillow numpy
-      - name: Compile read-only integration script
+      - name: Compile read-only integration and dry-run scripts
         run: >-
           python -m compileall -q
           buoron/scripts/smoke_p5b4_real_movi.py
+          buoron/scripts/train_p5b4_controlled.py
           buoron/src/buoron_core/movi_a_frames.py
           buoron/src/buoron_core/movi_track_dataset.py
           buoron/src/buoron_core/p5b4_tokenizer.py
           buoron/src/buoron_core/p5b4_training_data.py
           buoron/src/buoron_core/text_to_motion.py
-      - name: Load bounded train and official-validation prefixes and run inference-only checks
+      - name: Build complete read-only train and validation audit report and run real-data smoke
         run: >-
           python buoron/scripts/smoke_p5b4_real_movi.py
           --train-clips 64
           --validation-clips 16
-
+          --audit-report artifacts/p5b4_runner_audit.json
+      - name: Run guarded P5-B4 real-data dry run (no optimizer or checkpoint)
+        run: >-
+          python buoron/scripts/train_p5b4_controlled.py
+          --audit-report artifacts/p5b4_runner_audit.json
