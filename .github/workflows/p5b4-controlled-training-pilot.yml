@@ -1,0 +1,108 @@
+name: P5-B4 Approved Controlled CPU Training Pilot
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_training:
+        description: "Explicitly confirm the bounded P5-B4 CPU training pilot"
+        required: true
+        type: choice
+        options:
+          - "no"
+          - "yes"
+        default: "no"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: p5b4-controlled-training-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  controlled-training:
+    if: ${{ inputs.confirm_training == 'yes' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      PYTHONUNBUFFERED: "1"
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      TF_NUM_INTRAOP_THREADS: "2"
+      TF_NUM_INTEROP_THREADS: "2"
+    steps:
+      - name: Checkout approved research branch
+        uses: actions/checkout@v4
+
+      - name: Verify exact research branch and source revision
+        shell: bash
+        run: |
+          test "${GITHUB_REF_NAME}" = "research/framegen-stage2-batch-01"
+          echo "SOURCE_COMMIT=${GITHUB_SHA}" >> "${GITHUB_ENV}"
+          git status --short
+          git rev-parse HEAD
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install CPU PyTorch
+        run: python -m pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Install pinned MOVi-A data dependencies
+        run: |
+          python -m pip install --no-cache-dir \
+            tensorflow-cpu==2.16.1 \
+            tensorflow-datasets==4.9.4 \
+            tensorflow-metadata==1.15.0 \
+            tensorflow-io-gcs-filesystem==0.37.1 \
+            pillow numpy
+
+      - name: Compile the approved training and evaluation scripts
+        run: |
+          python -m compileall -q \
+            buoron/scripts/smoke_p5b4_real_movi.py \
+            buoron/scripts/train_p5b4_controlled.py \
+            buoron/scripts/evaluate_p5b4_checkpoint.py
+
+      - name: Build bounded train and official-validation audit
+        run: |
+          python buoron/scripts/smoke_p5b4_real_movi.py \
+            --train-clips 64 \
+            --validation-clips 16 \
+            --audit-report artifacts/p5b4_runner_audit.json
+
+      - name: Run the explicitly approved 300-step CPU pilot
+        run: |
+          python buoron/scripts/train_p5b4_controlled.py \
+            --audit-report artifacts/p5b4_runner_audit.json \
+            --data-dir gs://kubric-public/tfds \
+            --source-commit "${SOURCE_COMMIT}" \
+            --output-checkpoint artifacts/p5b4-pilot-seed-17.pt \
+            --output-report artifacts/p5b4-training-report.json \
+            --execute-training
+
+      - name: Evaluate the pilot checkpoint on official validation only
+        run: |
+          python buoron/scripts/evaluate_p5b4_checkpoint.py \
+            --checkpoint artifacts/p5b4-pilot-seed-17.pt \
+            --audit-report artifacts/p5b4_runner_audit.json \
+            --output artifacts/p5b4-validation-evaluation.json \
+            --validation-clips 16 \
+            --batch-size 4 \
+            --seed 17 \
+            --data-dir gs://kubric-public/tfds
+
+      - name: Upload research-only pilot artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p5b4-controlled-pilot-${{ github.run_id }}
+          path: |
+            artifacts/p5b4_runner_audit.json
+            artifacts/p5b4-pilot-seed-17.pt
+            artifacts/p5b4-training-report.json
+            artifacts/p5b4-validation-evaluation.json
+          if-no-files-found: ignore
+          retention-days: 14
