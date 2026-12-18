@@ -5,72 +5,93 @@
 :root {
   color-scheme: light;
   --buorin-violet: #5B2BEA;
-  --buorin-white: #FAF9FF;
-  --buorin-text: #211638;
+  --buorin-soft-white: #FAF9FF;
+  --buorin-deep-text: #211638;
   --buorin-lavender: #EDE7FF;
-  --buorin-border: #e8e2f5;
-  --buorin-muted: #766d88;
+  --buorin-border: #E8E2F5;
+  --buorin-muted: #766D88;
+  --buorin-card: #FFFFFF;
 }
 * { box-sizing: border-box; }
 html, body { min-height: 100%; }
-html { background: var(--buorin-white); }
+html, body { background: var(--buorin-soft-white); }
 body {
   margin: 0;
-  background: var(--buorin-white);
-  color: var(--buorin-text);
+  color: var(--buorin-deep-text);
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 button, textarea, input, select { font: inherit; }
 button, a, input, textarea, select { -webkit-tap-highlight-color: transparent; }
 button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
-  outline: 3px solid rgba(91,43,234,.24);
+  outline: 3px solid rgba(91,43,234,.22);
   outline-offset: 2px;
 }
-::selection { background: rgba(91,43,234,.18); color: var(--buorin-text); }
+::selection { background: rgba(91,43,234,.18); color: var(--buorin-deep-text); }
 
-/* BUORIN light theme compatibility layer: restyles existing Tailwind
-   utility classes without changing their React behavior or integrations. */
-[class*="bg-[#090b12]"], [class*="bg-[#0b1019]"], [class*="bg-[#0a1019]"],
-[class*="bg-[#0b0f18]"], [class*="bg-[#0d1019]"], [class*="bg-[#111722]"],
-[class*="bg-[#111521]"], [class*="bg-[#121927]"], [class*="bg-[#0c111b]"],
-[class*="bg-[#0c1019]"], [class*="bg-[#101c2b]"], [class*="bg-[#172334]"],
-[class*="bg-[#17302d]"], [class*="bg-[#14312f]"], [class*="bg-[#1b2432]"],
-[class*="bg-[#202b3b]"], [class*="bg-[#1a2231]"] {
-  background-color: #fff !important;
+/* Retheme existing screens only. React state, handlers, requests and data
+   flows remain in their original components. */
+[class*="bg-studio-bg"], [class*="bg-[#090b12]"], [class*="bg-[#0b1019]"],
+[class*="bg-[#0a1019]"], [class*="bg-[#0b0f18]"], [class*="bg-[#0d1019]"],
+[class*="bg-[#111722]"], [class*="bg-[#111521]"], [class*="bg-[#121927]"],
+[class*="bg-[#0c111b]"], [class*="bg-[#0c1019]"], [class*="bg-[#101c2b]"],
+[class*="bg-[#172334]"], [class*="bg-[#17302d]"], [class*="bg-[#14312f]"],
+[class*="bg-[#1b2432]"], [class*="bg-[#202b3b]"], [class*="bg-[#1a2231]"] {
+  background-color: var(--buorin-card) !important;
 }
-[class*="border-[#"], [class*="border-studio-line"] {
+[class*="bg-studio-panel"] { background-color: #fff !important; }
+[class*="bg-studio-bg"] { background-color: var(--buorin-soft-white) !important; }
+[class*="border-studio-line"], [class*="border-[#222b3a]"],
+[class*="border-[#252d3b]"], [class*="border-[#293244]"],
+[class*="border-[#30394a]"], [class*="border-[#2a3446]"],
+[class*="border-[#273244]"], [class*="border-[#273143]"],
+[class*="border-[#354155]"], [class*="border-[#344154]"] {
   border-color: var(--buorin-border) !important;
 }
-[class*="text-[#8790a5]"], [class*="text-[#8794aa]"], [class*="text-[#8994a9]"],
-[class*="text-[#929caf]"], [class*="text-[#929caf]"], [class*="text-[#9ba7bb]"],
-[class*="text-[#9ba9bc]"], [class*="text-[#8290a6]"], [class*="text-[#8292a8]"],
-[class*="text-[#768198]"], [class*="text-[#758198]"], [class*="text-[#69758b]"],
-[class*="text-[#778399]"], [class*="text-[#7e899e]"], [class*="text-[#aab3c5]"],
-[class*="text-[#aab6c9]"], [class*="text-[#a0a8ba]"] {
+[class*="text-studio-muted"], [class*="text-[#8790a5]"],
+[class*="text-[#8794aa]"], [class*="text-[#8994a9]"],
+[class*="text-[#929caf]"], [class*="text-[#9ba7bb]"],
+[class*="text-[#9ba9bc]"], [class*="text-[#8290a6]"],
+[class*="text-[#8292a8]"], [class*="text-[#768198]"],
+[class*="text-[#758198]"], [class*="text-[#69758b]"],
+[class*="text-[#778399]"], [class*="text-[#7e899e]"],
+[class*="text-[#aab3c5]"], [class*="text-[#aab6c9]"],
+[class*="text-[#a0a8ba]"], [class*="text-[#98a4b8]"],
+[class*="text-[#8995aa]"], [class*="text-[#9ba5b8]"] {
   color: var(--buorin-muted) !important;
 }
-[class*="text-[#63ddc0]"], [class*="text-[#67ddc2]"], [class*="text-[#66e3c5]"],
-[class*="text-[#7ee2cb]"], [class*="text-[#7ce2cb]"], [class*="text-studio-teal"] {
+[class*="text-studio-teal"], [class*="text-[#63ddc0]"],
+[class*="text-[#67ddc2]"], [class*="text-[#66e3c5]"],
+[class*="text-[#7ee2cb]"], [class*="text-[#7ce2cb]"],
+[class*="text-[#9ee9d8]"], [class*="text-[#a8e9dc]"] {
   color: var(--buorin-violet) !important;
 }
-[class*="bg-[#63ddc0]"], [class*="bg-[#67ddc2]"], [class*="bg-studio-teal"] {
+[class*="bg-studio-teal"], [class*="bg-[#63ddc0]"],
+[class*="bg-[#67ddc2]"] {
   background-color: var(--buorin-violet) !important;
   color: #fff !important;
 }
-[class*="bg-studio-bg"] { background-color: var(--buorin-white) !important; }
-[class*="bg-studio-panel"] { background-color: #fff !important; }
-[class*="text-white"] { color: var(--buorin-text) !important; }
-[class*="bg-[#63ddc0]"] [class*="text-[#07120f]"],
-[class*="bg-[#67ddc2]"] [class*="text-[#06130f]"] { color: #fff !important; }
-
-/* Consistent cards, controls and touch targets across existing routes. */
-[class*="rounded-2xl"][class*="border"] {
-  border-color: var(--buorin-border) !important;
-  box-shadow: 0 8px 28px rgba(43, 24, 87, .045);
+[class*="from-studio-teal"] {
+  --tw-gradient-from: var(--buorin-violet) var(--tw-gradient-from-position) !important;
+  --tw-gradient-to: rgb(91 43 234 / 0) var(--tw-gradient-to-position) !important;
+  --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to) !important;
+}
+[class*="to-studio-violet"], [class*="to-[#8de9cf]"] {
+  --tw-gradient-to: #7651ed var(--tw-gradient-to-position) !important;
+}
+[class*="text-white"] { color: var(--buorin-deep-text) !important; }
+button[class*="bg-studio-teal"], button[class*="bg-[#63ddc0]"],
+button[class*="bg-[#67ddc2]"], a[class*="bg-studio-teal"],
+a[class*="bg-[#63ddc0]"], a[class*="bg-[#67ddc2]"],
+[class*="bg-gradient-to-r"][class*="from-studio-teal"] {
+  color: #fff !important;
+}
+[class*="ring-studio-teal"] { --tw-ring-color: rgba(91,43,234,.18) !important; }
+[class*="focus:border-studio-teal"]:focus, [class*="focus:border-[#67ddc2]"]:focus {
+  border-color: var(--buorin-violet) !important;
 }
 input, textarea, select {
-  color: var(--buorin-text);
+  color: var(--buorin-deep-text);
   background-color: #fff;
   border-color: var(--buorin-border);
 }
@@ -79,12 +100,11 @@ button { transition: background-color .18s ease, border-color .18s ease, box-sha
 button:disabled { cursor: not-allowed; }
 video { background: #171321; }
 .studio-grid {
-  background-color: #f5f1ff;
-  background-image: radial-gradient(rgba(91,43,234,.08) 1px, transparent 1px);
+  background-color: #F5F1FF;
+  background-image: radial-gradient(rgba(91,43,234,.07) 1px, transparent 1px);
   background-size: 22px 22px;
 }
-.glass { background: rgba(250,249,255,.88); backdrop-filter: blur(16px); }
-
+.glass { background: rgba(250,249,255,.9); backdrop-filter: blur(16px); }
 @media (max-width: 640px) {
   body { font-size: 14px; }
   textarea { min-height: 128px; }
