@@ -128,6 +128,7 @@ def evaluate_model(
     loader = build_p5b4_dataloader(dataset, batch_size, weighted_training=False)
     original_maes: list[float] = []
     flipped_maes: list[float] = []
+    paired_deltas: list[float] = []
     baseline_maes: list[float] = []
     all_visibility_probabilities = []
     all_visibility_targets = []
@@ -139,7 +140,6 @@ def evaluate_model(
         for batch in loader:
             current = examples[cursor:cursor + len(batch["token_ids"])]
             prediction = model(batch["token_ids"])
-            original_batch_mae = []
             for index, item in enumerate(current):
                 mask = batch["visibility_target"][index:index + 1]
                 pred = prediction["trajectory"][index:index + 1]
@@ -158,6 +158,7 @@ def evaluate_model(
                         flipped_prediction["trajectory"], target, mask
                     )
                     flipped_maes.append(flipped_mae)
+                    paired_deltas.append(flipped_mae - mae)
                     flip_status = "evaluated"
                 except ValueError as exc:
                     flipped_mae = None
@@ -182,7 +183,6 @@ def evaluate_model(
         torch.cat(all_visibility_targets, dim=0),
         threshold=threshold,
     )
-    paired_deltas = [flip - original for flip, original in zip(flipped_maes, original_maes)]
     return {
         "examples_evaluated": len(examples),
         "visible_points_evaluated": int(sum(

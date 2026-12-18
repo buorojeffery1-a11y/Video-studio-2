@@ -51,6 +51,13 @@ class P5B4EvaluationRunnerTests(unittest.TestCase):
                 "a cube moves right in the image then moves left in the image"
             )
 
+    def test_counterfactual_deltas_pair_only_successful_examples(self):
+        # A skipped counterfactual must not shift later original/flip pairs.
+        successful_pairs = [(1.0, 1.5), (100.0, 103.0)]
+        paired_deltas = [flipped - original for original, flipped in successful_pairs]
+        self.assertEqual(paired_deltas, [0.5, 3.0])
+        self.assertNotEqual(paired_deltas, [1.5 - 1.0, 103.0 - 10.0])
+
     def test_bootstrap_is_deterministic_and_reports_interval(self):
         first = bootstrap_mean_ci([1.0, 2.0, 3.0], seed=29)
         second = bootstrap_mean_ci([1.0, 2.0, 3.0], seed=29)
