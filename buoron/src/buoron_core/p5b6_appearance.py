@@ -37,8 +37,8 @@ class P5B6AppearanceDecoder(nn.Module):
 
     def __init__(self, width: int = 64, image_size: int = 64) -> None:
         super().__init__()
-        if width < 8 or width % 8 or image_size < 16 or image_size % 16:
-            raise ValueError("width must be >=8 and divisible by 8; image_size >=16 and divisible by 16")
+        if width < 8 or width % 8 or image_size < 32 or image_size % 8:
+            raise ValueError("width must be >=8 and divisible by 8; image_size >=32 and divisible by 8")
         self.width = width
         self.image_size = image_size
         self.latent_projection = nn.Linear(width, width * 16)
@@ -66,22 +66,28 @@ class P5B6AppearanceDecoder(nn.Module):
         height, width = spatial_controls.shape[-2:]
         if height != self.image_size or width != self.image_size:
             raise ValueError("spatial control dimensions must match configured image_size")
+
         latent = self.latent_projection(temporal_latents).reshape(
             batch, frames, self.width, 4, 4
         ).permute(0, 2, 1, 3, 4).contiguous()
         latent = self.temporal_fusion(latent).permute(0, 2, 1, 3, 4)
         latent = latent.reshape(batch * frames, self.width, 4, 4)
+
+        # Keep fusion at the true 4x4 latent scale; resize only the controls.
         controls = spatial_controls.reshape(batch * frames, 4, height, width)
+        controls = F.interpolate(controls, size=(4, 4), mode="bilinear", align_corners=False)
         controls = self.spatial_condition(controls)
-        latent = F.interpolate(latent, size=(height, width), mode="bilinear", align_corners=False)
         x = self.fuse(torch.cat((latent, controls), dim=1))
-        # Three learned upsampling stages from 4x4 latent resolution to output.
-        x = F.interpolate(x, size=(self.image_size // 8, self.image_size // 8), mode="bilinear", align_corners=False)
+
+        # Learned stages grow 4x4 -> 8x8 -> 16x16 -> 32x32.
         x = self.up1(x)
         x = self.up2(x)
         x = self.up3(x)
         if x.shape[-2:] != (self.image_size, self.image_size):
-            x = F.interpolate(x, size=(self.image_size, self.image_size), mode="bilinear", align_corners=False)
+            x = F.interpolate(
+                x, size=(self.image_size, self.image_size),
+                mode="bilinear", align_corners=False
+            )
         rgb = self.to_rgb(x)
         return rgb.reshape(batch, frames, 3, self.image_size, self.image_size)
 
