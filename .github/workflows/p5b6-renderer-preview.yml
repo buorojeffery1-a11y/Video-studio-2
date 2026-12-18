@@ -6,6 +6,7 @@ on:
       - research/framegen-stage2-batch-01
     paths:
       - "buoron/scripts/generate_p5b6_video.py"
+      - "buoron/scripts/evaluate_p5b6_preview.py"
       - ".github/workflows/p5b6-renderer-preview.yml"
   workflow_dispatch:
 
@@ -51,10 +52,11 @@ jobs:
           print("Verified trained P5-B6 checkpoint and 100-step report.")
           print("Validation reconstruction loss:", report["validation_reconstruction_loss"])
           PY
-      - name: Compile and inspect renderer CLI
+      - name: Compile and inspect renderer and evaluator
         run: |
-          python -m py_compile buoron/scripts/generate_p5b6_video.py
+          python -m py_compile buoron/scripts/generate_p5b6_video.py buoron/scripts/evaluate_p5b6_preview.py
           python buoron/scripts/generate_p5b6_video.py --help
+          python buoron/scripts/evaluate_p5b6_preview.py --help
       - name: Generate P5-B6 research preview
         run: |
           PYTHONPATH=buoron/src:buoron python buoron/scripts/generate_p5b6_video.py \
@@ -62,12 +64,20 @@ jobs:
             --prompt "A small blue cube moves to the right on a plain floor." \
             --output artifacts/p5b6-preview.gif \
             --fps 4
-      - name: Upload generated preview and metadata
+      - name: Evaluate frame diversity and create contact sheet
+        run: |
+          python buoron/scripts/evaluate_p5b6_preview.py \
+            --input artifacts/p5b6-preview.gif \
+            --contact-sheet artifacts/p5b6-contact-sheet.png \
+            --report artifacts/p5b6-diagnostics.json
+      - name: Upload preview, contact sheet, and diagnostics
         uses: actions/upload-artifact@v4
         with:
           name: p5b6-research-preview-${{ github.run_id }}
           path: |
             artifacts/p5b6-preview.gif
             artifacts/p5b6-preview.gif.json
+            artifacts/p5b6-contact-sheet.png
+            artifacts/p5b6-diagnostics.json
           if-no-files-found: error
           retention-days: 14
