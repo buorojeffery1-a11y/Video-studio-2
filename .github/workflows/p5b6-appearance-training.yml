@@ -1,0 +1,82 @@
+name: P5-B6 Approved Appearance Training
+
+on:
+  workflow_dispatch:
+    inputs:
+      approval:
+        description: "Explicit approval for the bounded 100-step P5-B6 appearance pilot"
+        required: true
+        type: choice
+        options:
+          - "I_APPROVE_P5B6_APPEARANCE_TRAINING"
+      source_run_id:
+        description: "Completed P5-B4 pilot run containing the checkpoint and audit"
+        required: true
+        default: "50281249036"
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  train-appearance:
+    if: ${{ inputs.approval == 'I_APPROVE_P5B6_APPEARANCE_TRAINING' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: buoron/requirements.txt
+      - name: Install model and MOVi-A dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r buoron/requirements.txt
+          python -m pip install "tensorflow-cpu==2.15.1" "tensorflow-datasets==4.9.4"
+      - name: Retrieve approved P5-B4 pilot artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: p5b4-controlled-pilot-50281249036
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ github.token }}
+          path: artifacts/p5b4-pilot
+      - name: Verify source checkpoint and audit
+        run: |
+          test -s artifacts/p5b4-pilot/p5b4-pilot-seed-17.pt
+          test -s artifacts/p5b4-pilot/p5b4_runner_audit.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          audit = json.loads(Path("artifacts/p5b4-pilot/p5b4_runner_audit.json").read_text())
+          assert audit["safeguards"]["tfds_test_split_accessed"] is False
+          assert len(audit["train"]["track_examples"]) == 265
+          assert len(audit["official_validation"]["track_examples"]) == 54
+          print("Source checkpoint and audit verified; test split not accessed.")
+          PY
+      - name: Run approved P5-B6 appearance training (maximum 100 steps)
+        env:
+          TF_CPP_MIN_LOG_LEVEL: "2"
+        run: |
+          PYTHONPATH=buoron/src:buoron python buoron/scripts/train_p5b6_appearance.py \
+            --p5b4-checkpoint artifacts/p5b4-pilot/p5b4-pilot-seed-17.pt \
+            --audit-report artifacts/p5b4-pilot/p5b4_runner_audit.json \
+            --data-dir gs://kubric-public/tfds \
+            --output-checkpoint artifacts/p5b6-appearance-pilot.pt \
+            --output-report artifacts/p5b6-appearance-report.json \
+            --execute-training \
+            --approval I_APPROVE_P5B6_APPEARANCE_TRAINING
+      - name: Upload P5-B6 pilot checkpoint and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p5b6-appearance-pilot-${{ github.run_id }}
+          path: |
+            artifacts/p5b6-appearance-pilot.pt
+            artifacts/p5b6-appearance-report.json
+          if-no-files-found: warn
+          retention-days: 14
