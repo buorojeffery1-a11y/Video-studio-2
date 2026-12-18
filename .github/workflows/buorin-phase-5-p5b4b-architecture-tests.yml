@@ -13,6 +13,8 @@ on:
       - "buoron/src/buoron_core/p5b4_tokenizer.py"
       - "buoron/src/buoron_core/p5b4_metrics.py"
       - "buoron/scripts/evaluate_p5b4_checkpoint.py"
+      - "buoron/scripts/train_p5b4_controlled.py"
+      - "buoron/tests/test_p5b4_controlled_training_runner.py"
       - "buoron/tests/test_p5b4_text_to_motion.py"
       - "buoron/tests/test_p5b4e_movi_track_dataset.py"
       - "buoron/tests/test_p5b5_motion_balance.py"
@@ -54,6 +56,7 @@ jobs:
           buoron/src/buoron_core/p5b4_tokenizer.py
           buoron/src/buoron_core/p5b4_metrics.py
           buoron/scripts/evaluate_p5b4_checkpoint.py
+          buoron/scripts/train_p5b4_controlled.py
           buoron/tests
       - name: Run P5-B4 and P5-B5 architecture and data tests
         working-directory: buoron
@@ -69,6 +72,7 @@ jobs:
           tests/test_p5b4_batch_model_integration.py
           tests/test_p5b4_tokenizer.py
           tests/test_p5b4_evaluation_runner.py
+          tests/test_p5b4_controlled_training_runner.py
           -v
       - name: Run pytest metric tests
         working-directory: buoron
