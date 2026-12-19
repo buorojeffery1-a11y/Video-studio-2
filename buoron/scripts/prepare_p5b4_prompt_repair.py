@@ -20,14 +20,13 @@ CONTROLLED_PROMPTS = (
     "The object moves left.",
     "The object moves right.",
     "The object moves up.",
-    "The subject stays in almost the same position.",
+    "The object remains nearly still.",
 )
 
 
 def prepare(report: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     """Augment training captions, fit train-only vocabulary, and audit coverage."""
     augmented, augmentation_summary = augment_training_captions(report)
-    # A strict equality check protects the official validation records.
     if augmented["official_validation"] != report["official_validation"]:
         raise RuntimeError("official validation records changed during augmentation")
     tokenizer = P5B4Tokenizer.from_training_examples(
@@ -67,16 +66,8 @@ def prepare(report: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--audit-report", type=Path, required=True)
-    parser.add_argument(
-        "--output-audit",
-        type=Path,
-        default=Path("artifacts/p5b4-prompt-repair-audit.json"),
-    )
-    parser.add_argument(
-        "--output-report",
-        type=Path,
-        default=Path("artifacts/p5b4-prompt-repair-preparation.json"),
-    )
+    parser.add_argument("--output-audit", type=Path, default=Path("artifacts/p5b4-prompt-repair-audit.json"))
+    parser.add_argument("--output-report", type=Path, default=Path("artifacts/p5b4-prompt-repair-preparation.json"))
     args = parser.parse_args()
 
     raw = args.audit_report.read_bytes()
@@ -89,10 +80,7 @@ def main() -> None:
     args.output_audit.parent.mkdir(parents=True, exist_ok=True)
     args.output_report.parent.mkdir(parents=True, exist_ok=True)
     args.output_audit.write_bytes(encoded)
-    args.output_report.write_text(
-        json.dumps(result, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
+    args.output_report.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps(result, indent=2, sort_keys=True))
 
 
