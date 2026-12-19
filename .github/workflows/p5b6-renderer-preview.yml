@@ -7,6 +7,7 @@ on:
     paths:
       - "buoron/scripts/generate_p5b6_video.py"
       - "buoron/scripts/evaluate_p5b6_preview.py"
+      - "buoron/scripts/evaluate_p5b6_prompts.py"
       - ".github/workflows/p5b6-renderer-preview.yml"
   workflow_dispatch:
 
@@ -17,7 +18,7 @@ permissions:
 jobs:
   render-preview:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - name: Check out research branch
         uses: actions/checkout@v4
@@ -52,25 +53,31 @@ jobs:
           print("Verified trained P5-B6 checkpoint and 100-step report.")
           print("Validation reconstruction loss:", report["validation_reconstruction_loss"])
           PY
-      - name: Compile and inspect renderer and evaluator
+      - name: Compile and inspect research scripts
         run: |
-          python -m py_compile buoron/scripts/generate_p5b6_video.py buoron/scripts/evaluate_p5b6_preview.py
+          python -m py_compile buoron/scripts/generate_p5b6_video.py buoron/scripts/evaluate_p5b6_preview.py buoron/scripts/evaluate_p5b6_prompts.py
           python buoron/scripts/generate_p5b6_video.py --help
           python buoron/scripts/evaluate_p5b6_preview.py --help
-      - name: Generate P5-B6 research preview
+          python buoron/scripts/evaluate_p5b6_prompts.py --help
+      - name: Generate baseline preview
         run: |
           PYTHONPATH=buoron/src:buoron python buoron/scripts/generate_p5b6_video.py \
             --checkpoint artifacts/p5b6/p5b6-appearance-pilot.pt \
             --prompt "A small blue cube moves to the right on a plain floor." \
             --output artifacts/p5b6-preview.gif \
             --fps 4
-      - name: Evaluate frame diversity and create contact sheet
+      - name: Evaluate baseline frame diversity
         run: |
           python buoron/scripts/evaluate_p5b6_preview.py \
             --input artifacts/p5b6-preview.gif \
             --contact-sheet artifacts/p5b6-contact-sheet.png \
             --report artifacts/p5b6-diagnostics.json
-      - name: Upload preview, contact sheet, and diagnostics
+      - name: Benchmark prompt coverage and sensitivity
+        run: |
+          PYTHONPATH=buoron/src:buoron python buoron/scripts/evaluate_p5b6_prompts.py \
+            --checkpoint artifacts/p5b6/p5b6-appearance-pilot.pt \
+            --output-dir artifacts/p5b6-prompt-benchmark
+      - name: Upload previews and diagnostic reports
         uses: actions/upload-artifact@v4
         with:
           name: p5b6-research-preview-${{ github.run_id }}
@@ -79,5 +86,6 @@ jobs:
             artifacts/p5b6-preview.gif.json
             artifacts/p5b6-contact-sheet.png
             artifacts/p5b6-diagnostics.json
+            artifacts/p5b6-prompt-benchmark/
           if-no-files-found: error
           retention-days: 14
