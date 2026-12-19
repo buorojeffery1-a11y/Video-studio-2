@@ -44,13 +44,11 @@ jobs:
         run: |
           python - <<'PY'
           import google.protobuf
-          import tensorflow_metadata
           import tensorflow_datasets as tfds
-          print("protobuf", google.protobuf.__version__)
-          print("tensorflow-datasets", tfds.__version__)
-          print("tensorflow-metadata", tensorflow_metadata.__version__ if hasattr(tensorflow_metadata, "__version__") else "import-ok")
-          from google.protobuf import runtime_version
-          print("protobuf runtime_version import: OK")
+          from tensorflow_metadata.proto.v0 import schema_pb2
+          print("protobuf:", google.protobuf.__version__)
+          print("tensorflow-datasets:", tfds.__version__)
+          print("tensorflow-metadata schema import: OK")
           PY
       - name: Compile preparation and audit scripts
         run: |
