@@ -20,7 +20,7 @@ CONTROLLED_PROMPTS = (
     "The object moves left.",
     "The object moves right.",
     "The object moves up.",
-    "The object remains nearly still.",
+    "The subject stays in almost the same position.",
 )
 
 
@@ -40,6 +40,10 @@ def prepare(report: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
             "unknown_tokens": unknown,
             "unknown_token_count": len(unknown),
         }
+        if unknown:
+            raise RuntimeError(
+                f"controlled prompt is not covered by train-only vocabulary: {prompt!r}: {unknown}"
+            )
     result = {
         "status": "P5B4_PROMPT_REPAIR_DATA_PREPARED",
         "training_performed": False,
@@ -63,8 +67,16 @@ def prepare(report: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--audit-report", type=Path, required=True)
-    parser.add_argument("--output-audit", type=Path, default=Path("artifacts/p5b4-prompt-repair-audit.json"))
-    parser.add_argument("--output-report", type=Path, default=Path("artifacts/p5b4-prompt-repair-preparation.json"))
+    parser.add_argument(
+        "--output-audit",
+        type=Path,
+        default=Path("artifacts/p5b4-prompt-repair-audit.json"),
+    )
+    parser.add_argument(
+        "--output-report",
+        type=Path,
+        default=Path("artifacts/p5b4-prompt-repair-preparation.json"),
+    )
     args = parser.parse_args()
 
     raw = args.audit_report.read_bytes()
@@ -73,10 +85,14 @@ def main() -> None:
     result["source_audit_sha256"] = hashlib.sha256(raw).hexdigest()
     encoded = (json.dumps(augmented, indent=2, sort_keys=True) + "\n").encode()
     result["prepared_audit_sha256"] = hashlib.sha256(encoded).hexdigest()
+
     args.output_audit.parent.mkdir(parents=True, exist_ok=True)
     args.output_report.parent.mkdir(parents=True, exist_ok=True)
     args.output_audit.write_bytes(encoded)
-    args.output_report.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
+    args.output_report.write_text(
+        json.dumps(result, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
     print(json.dumps(result, indent=2, sort_keys=True))
 
 
