@@ -1,0 +1,28 @@
+name: P5-B6 Motion Caption Augmentation Tests
+
+on:
+  push:
+    branches:
+      - research/framegen-stage2-batch-01
+    paths:
+      - "buoron/src/buoron_core/p5b6_caption_augmentation.py"
+      - "buoron/tests/test_p5b6_caption_augmentation.py"
+      - ".github/workflows/p5b6-caption-augmentation-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run augmentation unit tests
+        env:
+          PYTHONPATH: buoron/src
+        run: |
+          python -m unittest discover -s buoron/tests -p "test_p5b6_caption_augmentation.py" -v
