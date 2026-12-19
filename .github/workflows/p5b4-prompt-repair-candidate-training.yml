@@ -1,0 +1,208 @@
+name: P5-B4 Prompt Repair Candidate Training
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_training:
+        description: "Explicitly approve the separate 300-step P5-B4 prompt-repair candidate"
+        required: true
+        type: choice
+        options:
+          - "no"
+          - "yes"
+        default: "no"
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: p5b4-prompt-repair-candidate-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  train-candidate:
+    if: ${{ inputs.confirm_training == 'yes' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      PYTHONUNBUFFERED: "1"
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      TF_NUM_INTRAOP_THREADS: "2"
+      TF_NUM_INTEROP_THREADS: "2"
+    steps:
+      - name: Checkout approved research branch
+        uses: actions/checkout@v4
+        with:
+          ref: research/framegen-stage2-batch-01
+
+      - name: Verify branch and training approval
+        run: |
+          test "${GITHUB_REF_NAME}" = "research/framegen-stage2-batch-01"
+          test "${{ inputs.confirm_training }}" = "yes"
+          echo "CANDIDATE_SOURCE_COMMIT=${GITHUB_SHA}" >> "$GITHUB_ENV"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install CPU PyTorch
+        run: python -m pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Install pinned MOVi-A dependencies
+        run: |
+          python -m pip install --no-cache-dir \
+            "tensorflow-cpu==2.16.1" \
+            "tensorflow-datasets==4.9.4" \
+            "tensorflow-metadata==1.15.0" \
+            "protobuf==4.25.9" \
+            "tensorflow-io-gcs-filesystem==0.37.1" \
+            "numpy<2" pillow
+
+      - name: Verify TensorFlow Metadata compatibility
+        run: |
+          python - <<'PY'
+          import google.protobuf
+          import tensorflow_datasets as tfds
+          from tensorflow_metadata.proto.v0 import schema_pb2
+          print("protobuf:", google.protobuf.__version__)
+          print("tensorflow-datasets:", tfds.__version__)
+          print("tensorflow-metadata schema import: OK")
+          PY
+
+      - name: Download the verified prompt-repair preparation artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: p5b4-prompt-repair-prepared-data
+          path: artifacts/prepared
+          repository: ${{ github.repository }}
+          run-id: 50475584803
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download the immutable original P5-B4 baseline artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: p5b4-controlled-pilot-50281249036
+          path: artifacts/baseline
+          repository: ${{ github.repository }}
+          run-id: 50281249036
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify candidate data and baseline before training
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          prepared = Path("artifacts/prepared")
+          baseline = Path("artifacts/baseline")
+          audit = prepared / "p5b4_prompt_repair_augmented_audit.json"
+          prep_report = prepared / "p5b4_prompt_repair_preparation.json"
+          baseline_checkpoint = baseline / "p5b4-pilot-seed-17.pt"
+          baseline_audit = baseline / "p5b4_runner_audit.json"
+
+          for path in (audit, prep_report, baseline_checkpoint, baseline_audit):
+              if not path.is_file():
+                  raise SystemExit(f"Required preflight file missing: {path}")
+
+          report = json.loads(prep_report.read_text())
+          data = json.loads(audit.read_text())
+          assert report["status"] == "P5B4_PROMPT_REPAIR_DATA_PREPARED"
+          assert report["training_performed"] is False
+          assert report["checkpoint_written"] is False
+          assert report["validation_records_unchanged"] is True
+          assert report["validation_used_for_vocabulary"] is False
+          assert report["tfds_test_split_accessed"] is False
+          assert all(v["unknown_token_count"] == 0 for v in report["controlled_prompt_coverage"].values())
+          assert len(data["train"]["track_examples"]) == 265
+          assert len(data["official_validation"]["track_examples"]) == 54
+          assert report["tokenizer_vocab_size"] == 36
+          print("Prepared data and baseline artifact checks passed.")
+          print("Training tracks:", len(data["train"]["track_examples"]))
+          print("Validation tracks:", len(data["official_validation"]["track_examples"]))
+          print("Training-only vocabulary:", report["tokenizer_vocab_size"])
+          print("Original baseline checkpoint present; it will not be modified.")
+          PY
+
+      - name: Compile trainer and evaluator
+        run: |
+          python -m compileall -q \
+            buoron/scripts/train_p5b4_controlled.py \
+            buoron/scripts/evaluate_p5b4_checkpoint.py \
+            buoron/src/buoron_core/p5b4_tokenizer.py \
+            buoron/src/buoron_core/p5b4_training_data.py
+
+      - name: Train the separate 300-step prompt-repair candidate
+        run: |
+          python buoron/scripts/train_p5b4_controlled.py \
+            --audit-report artifacts/prepared/p5b4_prompt_repair_augmented_audit.json \
+            --data-dir gs://kubric-public/tfds \
+            --source-commit "${CANDIDATE_SOURCE_COMMIT}" \
+            --output-checkpoint artifacts/p5b4-prompt-repair-candidate-seed-17.pt \
+            --output-report artifacts/p5b4-prompt-repair-candidate-training-report.json \
+            --execute-training
+
+      - name: Label candidate metadata without touching the baseline
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import torch
+
+          checkpoint = Path("artifacts/p5b4-prompt-repair-candidate-seed-17.pt")
+          payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
+          metadata = payload.setdefault("metadata", {})
+          metadata["experiment_id"] = "p5b4-prompt-repair-candidate-seed-17"
+          metadata["source_commit"] = "${CANDIDATE_SOURCE_COMMIT}"
+          torch.save(payload, checkpoint)
+
+          report_path = Path("artifacts/p5b4-prompt-repair-candidate-training-report.json")
+          report = json.loads(report_path.read_text())
+          report.setdefault("metadata", {})["experiment_id"] = "p5b4-prompt-repair-candidate-seed-17"
+          report["metadata"]["source_commit"] = "${CANDIDATE_SOURCE_COMMIT}"
+          report_path.write_text(json.dumps(report, indent=2) + "\n")
+          print("Candidate checkpoint metadata labelled; baseline artifact remains read-only.")
+          PY
+
+      - name: Evaluate candidate on the same official validation prefix
+        run: |
+          python buoron/scripts/evaluate_p5b4_checkpoint.py \
+            --checkpoint artifacts/p5b4-prompt-repair-candidate-seed-17.pt \
+            --audit-report artifacts/prepared/p5b4_prompt_repair_augmented_audit.json \
+            --output artifacts/p5b4-prompt-repair-candidate-validation.json \
+            --validation-clips 16 --batch-size 4 --seed 17 \
+            --data-dir gs://kubric-public/tfds
+
+      - name: Re-evaluate the original baseline on its original audit
+        run: |
+          python buoron/scripts/evaluate_p5b4_checkpoint.py \
+            --checkpoint artifacts/baseline/p5b4-pilot-seed-17.pt \
+            --audit-report artifacts/baseline/p5b4_runner_audit.json \
+            --output artifacts/p5b4-original-baseline-validation.json \
+            --validation-clips 16 --batch-size 4 --seed 17 \
+            --data-dir gs://kubric-public/tfds
+
+      - name: Verify candidate and baseline remain separate
+        run: |
+          test -s artifacts/p5b4-prompt-repair-candidate-seed-17.pt
+          test -s artifacts/p5b4-prompt-repair-candidate-training-report.json
+          test -s artifacts/p5b4-prompt-repair-candidate-validation.json
+          test -s artifacts/p5b4-original-baseline-validation.json
+          echo "Candidate and baseline evaluation reports are both present."
+
+      - name: Upload candidate and comparison evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p5b4-prompt-repair-candidate-${{ github.run_id }}
+          path: |
+            artifacts/p5b4-prompt-repair-candidate-seed-17.pt
+            artifacts/p5b4-prompt-repair-candidate-training-report.json
+            artifacts/p5b4-prompt-repair-candidate-validation.json
+            artifacts/p5b4-original-baseline-validation.json
+            artifacts/prepared/p5b4_prompt_repair_preparation.json
+          if-no-files-found: warn
+          retention-days: 14
