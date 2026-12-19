@@ -9,8 +9,6 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
-# A conservative normalized displacement threshold avoids labeling tiny jitter
-# as intentional motion. Coordinates use x rightward and y downward.
 MOTION_THRESHOLD = 0.06
 
 _TEMPLATES = {
@@ -44,27 +42,20 @@ def classify_track_motion(path: list[list[float] | None], threshold: float = MOT
         points.append((x, y))
     if len(points) < 2:
         raise ValueError("at least two visible centroids are required")
-
     dx = points[-1][0] - points[0][0]
     dy = points[-1][1] - points[0][1]
-    horizontal = abs(dx) >= threshold
-    vertical = abs(dy) >= threshold
+    horizontal, vertical = abs(dx) >= threshold, abs(dy) >= threshold
     if not horizontal and not vertical:
         return "stationary"
     if horizontal and vertical:
-        vertical_word = "up" if dy < 0 else "down"
-        horizontal_word = "left" if dx < 0 else "right"
-        return f"{vertical_word}_{horizontal_word}"
+        return f"{'up' if dy < 0 else 'down'}_{'left' if dx < 0 else 'right'}"
     if horizontal:
         return "right" if dx > 0 else "left"
     return "down" if dy > 0 else "up"
 
 
 def augment_training_captions(report: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Return a copied audit report with one trajectory-grounded caption per train track.
-
-    The official validation section is not edited or used to choose templates.
-    """
+    """Append both wording variants to train records; never edit validation."""
     if not isinstance(report, dict):
         raise ValueError("audit report must be a dictionary")
     safeguards = report.get("safeguards", {})
@@ -72,7 +63,6 @@ def augment_training_captions(report: dict[str, Any]) -> tuple[dict[str, Any], d
         raise ValueError("audit report must confirm TFDS test-split isolation")
     if "test" in report or "test_split" in report:
         raise ValueError("test-split content must not be present")
-
     source_train = report.get("train", {}).get("track_examples")
     source_validation = report.get("official_validation", {}).get("track_examples")
     if not isinstance(source_train, list) or not source_train:
@@ -98,20 +88,18 @@ def augment_training_captions(report: dict[str, Any]) -> tuple[dict[str, Any], d
         if not isinstance(path, list):
             raise ValueError("every training track needs a centroid path")
         label = classify_track_motion(path)
-        templates = _TEMPLATES[label]
-        selector = (int(record.get("clip_index", 0)) + int(record.get("object_id", 0))) % len(templates)
-        movement_text = templates[selector]
-        record["caption"] = f"{caption.rstrip().rstrip('.')} . {movement_text}".replace(" .", ".")
+        additions = " ".join(_TEMPLATES[label])
+        record["caption"] = f"{caption.rstrip().rstrip('.')} . {additions}".replace(" .", ".")
         record["motion_label"] = label
         counts[label] = counts.get(label, 0) + 1
 
-    # Validation records are deliberately untouched.
     summary = {
-        "augmentation": "trajectory-grounded-motion-caption-v1",
+        "augmentation": "trajectory-grounded-motion-caption-v2-both-variants",
         "training_records_augmented": len(augmented["train"]["track_examples"]),
         "validation_records_augmented": 0,
         "motion_label_counts": dict(sorted(counts.items())),
         "threshold": MOTION_THRESHOLD,
         "tfds_test_split_accessed": False,
+        "template_variants_per_training_record": 2,
     }
     return augmented, summary

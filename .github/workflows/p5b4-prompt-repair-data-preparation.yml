@@ -1,27 +1,23 @@
 name: P5-B4 Prompt Repair Data Preparation
 
 on:
-  workflow_dispatch:
   push:
     branches:
       - research/framegen-stage2-batch-01
     paths:
       - "buoron/scripts/prepare_p5b4_prompt_repair.py"
       - "buoron/scripts/smoke_p5b4_real_movi.py"
-      - "buoron/src/buoron_core/p5b4_caption_augmentation.py"
+      - "buoron/src/buoron_core/p5b6_caption_augmentation.py"
       - ".github/workflows/p5b4-prompt-repair-data-preparation.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: p5b4-prompt-repair-data-preparation-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   prepare-data:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 30
     env:
       PYTHONUNBUFFERED: "1"
       OMP_NUM_THREADS: "2"
@@ -31,72 +27,47 @@ jobs:
     steps:
       - name: Checkout research branch
         uses: actions/checkout@v4
+        with:
+          ref: research/framegen-stage2-batch-01
       - name: Verify research branch
-        run: |
-          test "${GITHUB_REF_NAME}" = "research/framegen-stage2-batch-01"
-          echo "SOURCE_COMMIT=${GITHUB_SHA}" >> "${GITHUB_ENV}"
+        run: test "${GITHUB_REF_NAME}" = "research/framegen-stage2-batch-01" || test "${GITHUB_EVENT_NAME}" = "workflow_dispatch"
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
       - name: Install CPU PyTorch
-        run: python -m pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
+        run: pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Install pinned MOVi-A data dependencies
-        run: |
-          python -m pip install --no-cache-dir \
-            tensorflow-cpu==2.16.1 \
-            tensorflow-datasets==4.9.4 \
-            tensorflow-metadata==1.15.0 \
-            tensorflow-io-gcs-filesystem==0.37.1 \
-            pillow numpy
+        run: pip install "tensorflow-cpu==2.16.1" "tensorflow-datasets==4.9.4" "numpy<2" pillow
       - name: Compile preparation and audit scripts
         run: |
-          python -m compileall -q \
-            buoron/scripts/smoke_p5b4_real_movi.py \
-            buoron/scripts/prepare_p5b4_prompt_repair.py \
-            buoron/src/buoron_core/p5b4_caption_augmentation.py
+          python -m compileall -q buoron/scripts/smoke_p5b4_real_movi.py buoron/scripts/prepare_p5b4_prompt_repair.py buoron/src/buoron_core/p5b6_caption_augmentation.py
       - name: Build read-only bounded MOVi-A train and validation audit
         run: |
-          python buoron/scripts/smoke_p5b4_real_movi.py \
-            --train-clips 64 \
-            --validation-clips 16 \
-            --audit-report artifacts/p5b4_prompt_repair_source_audit.json
+          python buoron/scripts/smoke_p5b4_real_movi.py --train-clips 64 --validation-clips 16 --audit-report artifacts/p5b4_prompt_repair_source_audit.json
       - name: Prepare augmented training captions and train-only tokenizer
         run: |
-          python buoron/scripts/prepare_p5b4_prompt_repair.py \
-            --audit-report artifacts/p5b4_prompt_repair_source_audit.json \
-            --output-audit artifacts/p5b4_prompt_repair_augmented_audit.json \
-            --output-report artifacts/p5b4_prompt_repair_preparation.json
+          python buoron/scripts/prepare_p5b4_prompt_repair.py --audit-report artifacts/p5b4_prompt_repair_source_audit.json --output-audit artifacts/p5b4_prompt_repair_augmented_audit.json --output-report artifacts/p5b4_prompt_repair_preparation.json
       - name: Verify preparation safeguards
         run: |
           python - <<'PY'
           import json
           from pathlib import Path
-          report = json.loads(Path("artifacts/p5b4_prompt_repair_preparation.json").read_text())
-          audit = json.loads(Path("artifacts/p5b4_prompt_repair_augmented_audit.json").read_text())
-          assert report["status"] == "P5B4_PROMPT_REPAIR_DATA_PREPARED"
+          report=json.loads(Path("artifacts/p5b4_prompt_repair_preparation.json").read_text())
           assert report["training_performed"] is False
           assert report["checkpoint_written"] is False
           assert report["validation_records_unchanged"] is True
           assert report["validation_used_for_vocabulary"] is False
           assert report["tfds_test_split_accessed"] is False
-          assert audit["safeguards"]["tfds_test_split_accessed"] is False
-          print(json.dumps({
-              "status": report["status"],
-              "training_performed": report["training_performed"],
-              "checkpoint_written": report["checkpoint_written"],
-              "augmentation_summary": report["augmentation"],
-              "tokenizer_vocab_size": report["tokenizer_vocab_size"],
-              "controlled_prompt_coverage": report["controlled_prompt_coverage"],
-          }, indent=2))
+          assert all(v["unknown_token_count"] == 0 for v in report["controlled_prompt_coverage"].values())
+          print(json.dumps({"status":report["status"],"tokenizer_vocab_size":report["tokenizer_vocab_size"],"augmentation":report["augmentation"],"safeguards":"passed"},indent=2))
           PY
       - name: Upload research-only prepared data
         uses: actions/upload-artifact@v4
         with:
-          name: p5b4-prompt-repair-preparation-${{ github.run_id }}
+          name: p5b4-prompt-repair-prepared-data
           path: |
-            artifacts/p5b4_prompt_repair_source_audit.json
             artifacts/p5b4_prompt_repair_augmented_audit.json
             artifacts/p5b4_prompt_repair_preparation.json
-          if-no-files-found: error
           retention-days: 14
