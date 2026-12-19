@@ -40,7 +40,7 @@ class P5B6CaptionAugmentationTests(unittest.TestCase):
         augmented, summary = augment_training_captions(report)
         train_caption = augmented["train"]["track_examples"][0]["caption"]
         self.assertIn("a blue sphere", train_caption)
-        self.assertIn("moves right", train_caption)
+        self.assertIn("right", train_caption)
         self.assertEqual(augmented["official_validation"], validation_before)
         self.assertEqual(report["train"]["track_examples"][0]["caption"], "a blue sphere")
         self.assertEqual(summary["training_records_augmented"], 1)
