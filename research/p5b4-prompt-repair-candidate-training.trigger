@@ -1,0 +1,1 @@
+Approved by the user on 2026-12-19: run one bounded 300-step P5-B4 prompt-repair candidate on the prepared train-only augmented MOVi-A captions. Preserve the original baseline checkpoint. Evaluate candidate and baseline separately on the same 16 official validation clips. Research-only; no production promotion.
