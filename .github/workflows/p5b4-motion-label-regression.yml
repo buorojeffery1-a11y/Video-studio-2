@@ -1,0 +1,26 @@
+name: P5-B4 motion-label regression tests
+on:
+  push:
+    branches: [research/framegen-stage2-batch-01]
+    paths:
+      - "buoron/src/buoron_core/motion_balance.py"
+      - "buoron/src/buoron_core/movi_track_dataset.py"
+      - "buoron/tests/test_p5b5_motion_balance.py"
+      - "buoron/tests/test_p5b4e_movi_track_dataset.py"
+      - ".github/workflows/p5b4-motion-label-regression.yml"
+  workflow_dispatch:
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU PyTorch
+        run: python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.5.1"
+      - name: Run motion sampler and track-adapter regression tests
+        env:
+          PYTHONPATH: buoron/src:buoron
+        run: |
+          python -m unittest buoron.tests.test_p5b5_motion_balance buoron.tests.test_p5b4e_movi_track_dataset -v
