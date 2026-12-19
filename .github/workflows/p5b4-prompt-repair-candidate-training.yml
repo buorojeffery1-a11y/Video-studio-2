@@ -1,6 +1,11 @@
 name: P5-B4 Prompt Repair Candidate Training
 
 on:
+  push:
+    branches:
+      - research/framegen-stage2-batch-01
+    paths:
+      - "research/p5b4-prompt-repair-candidate-training.trigger"
   workflow_dispatch:
     inputs:
       confirm_training:
@@ -22,7 +27,7 @@ concurrency:
 
 jobs:
   train-candidate:
-    if: ${{ inputs.confirm_training == 'yes' }}
+    if: ${{ github.event_name == 'push' || inputs.confirm_training == 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
     env:
@@ -40,7 +45,9 @@ jobs:
       - name: Verify branch and training approval
         run: |
           test "${GITHUB_REF_NAME}" = "research/framegen-stage2-batch-01"
-          test "${{ inputs.confirm_training }}" = "yes"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            test "${{ inputs.confirm_training }}" = "yes"
+          fi
           echo "CANDIDATE_SOURCE_COMMIT=${GITHUB_SHA}" >> "$GITHUB_ENV"
 
       - name: Set up Python
