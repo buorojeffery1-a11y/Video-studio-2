@@ -131,6 +131,7 @@ def build_track_examples_from_audit_report(
                 "object_id": object_id,
                 "caption": record["caption"],
                 "centroid_path_normalized": record["centroid_path_normalized"],
+                **({"motion_label": record["motion_label"]} if "motion_label" in record else {}),
             })
         for clip_index, objects in grouped.items():
             clip_rows.append({"split": expected_split, "clip_index": clip_index, "objects": objects})

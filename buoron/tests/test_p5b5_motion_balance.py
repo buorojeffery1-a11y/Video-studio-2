@@ -32,6 +32,21 @@ class P5B5MotionBalanceTests(unittest.TestCase):
         self.assertAlmostEqual(sum(first) / len(first), 1.0)
         self.assertEqual(counts, {"left": 4, "up": 1, "down": 16})
 
+    def test_explicit_trajectory_labels_support_augmented_multi_clause_captions(self):
+        rows = [
+            {"split": "train", "caption": "original description. The object moves right. The subject travels toward the right.", "motion_label": "right"},
+            {"split": "train", "caption": "original description. The object remains nearly still. The subject stays in almost the same position.", "motion_label": "stationary"},
+        ]
+        weights, counts = compute_motion_sampling_weights(rows)
+        self.assertEqual(len(weights), 2)
+        self.assertEqual(counts, {"right": 1, "stationary": 1})
+
+    def test_invalid_explicit_motion_label_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "unsupported explicit motion label"):
+            compute_motion_sampling_weights([{
+                "split": "train", "caption": "moves right", "motion_label": "teleports"
+            }])
+
     def test_rare_direction_gets_more_weight(self):
         rows = [example("down") for _ in range(25)] + [example("up")]
         weights, _ = compute_motion_sampling_weights(rows)

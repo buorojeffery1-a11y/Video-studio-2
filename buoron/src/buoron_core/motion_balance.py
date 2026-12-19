@@ -17,6 +17,8 @@ MOTION_PHRASES = {
     "down_right": "moves diagonally down and right in the image",
 }
 
+SUPPORTED_MOTION_LABELS = frozenset((*MOTION_PHRASES.keys(), "stationary"))
+
 _DIRECTION_PATTERN = re.compile(
     r"moves\s+(?:(diagonally)\s+)?"
     r"(up|down|left|right)"
@@ -70,7 +72,15 @@ def compute_motion_sampling_weights(examples, max_weight=4.0):
         if item.get("split") != "train":
             raise ValueError("motion sampling weights may only be computed for training examples")
 
-    labels = [motion_class_from_caption(item.get("caption")) for item in examples]
+    labels = []
+    for item in examples:
+        explicit_label = item.get("motion_label")
+        if explicit_label is not None:
+            if explicit_label not in SUPPORTED_MOTION_LABELS:
+                raise ValueError(f"unsupported explicit motion label: {explicit_label!r}")
+            labels.append(explicit_label)
+        else:
+            labels.append(motion_class_from_caption(item.get("caption")))
     counts = Counter(labels)
     largest = max(counts.values())
     raw = [min(max_weight, math.sqrt(largest / counts[label])) for label in labels]
@@ -80,7 +90,7 @@ def compute_motion_sampling_weights(examples, max_weight=4.0):
         label: counts[label]
         for label in (
             "right", "left", "up", "down",
-            "up_left", "up_right", "down_left", "down_right",
+            "up_left", "up_right", "down_left", "down_right", "stationary",
         )
         if label in counts
     }

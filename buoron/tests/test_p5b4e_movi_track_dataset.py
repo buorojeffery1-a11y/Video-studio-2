@@ -97,6 +97,19 @@ class P5B4EMoviTrackDatasetTests(unittest.TestCase):
         self.assertEqual(examples[0]["trajectory"][0], [0.1, 0.2])
         self.assertEqual(examples[1]["trajectory"][0], [0.9, 0.2])
 
+    def test_report_adapter_preserves_trajectory_grounded_motion_label(self):
+        report = {
+            "train": {"captioned_object_tracks": 1, "track_examples": [{
+                "split": "train", "clip_index": 2, "object_id": 5,
+                "caption": "original. The object moves right. The subject travels right.",
+                "motion_label": "right",
+                "centroid_path_normalized": [[0.1, 0.2], [0.2, 0.2]],
+            }]},
+            "official_validation": {"captioned_object_tracks": 0, "track_examples": []},
+        }
+        examples = build_track_examples_from_audit_report(report, lambda _: [1])
+        self.assertEqual(examples[0]["motion_label"], "right")
+
     def test_report_adapter_rejects_missing_complete_track_records(self):
         report = {"train": {"captioned_object_tracks": 0, "caption_examples": []}, "official_validation": {"captioned_object_tracks": 0, "track_examples": []}}
         with self.assertRaises(ValueError):
