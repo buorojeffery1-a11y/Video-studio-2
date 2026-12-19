@@ -83,6 +83,7 @@ def build_track_examples(
                 "clip_index": int(row["clip_index"]),
                 "object_id": int(track["object_id"]),
                 "caption": caption,
+                **({"motion_label": track["motion_label"]} if "motion_label" in track else {}),
                 "token_ids": token_ids,
                 "trajectory": trajectory,
                 "visibility": visibility,
