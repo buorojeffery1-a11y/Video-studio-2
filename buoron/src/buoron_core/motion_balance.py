@@ -61,6 +61,8 @@ def compute_motion_sampling_weights(examples, max_weight=4.0):
 
     Every record must explicitly belong to the training split. Validation and
     test records are rejected so they cannot accidentally influence sampling.
+    Prefer trajectory-derived motion_label metadata when present because an
+    augmented caption may intentionally contain multiple equivalent phrasings.
     Weights do not duplicate or modify stored examples.
     """
     if not examples:
