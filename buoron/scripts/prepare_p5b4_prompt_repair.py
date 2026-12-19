@@ -13,36 +13,38 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from buoron_core.p5b4_tokenizer import P5B4Tokenizer
-from buoron_core.p5b6_caption_augmentation import augment_training_captions
-
-
-CONTROLLED_PROMPTS = (
-    "The object moves left.",
-    "The object moves right.",
-    "The object moves up.",
-    "The object remains nearly still.",
+from buoron_core.p5b6_caption_augmentation import (
+    ALL_MOTION_LABELS,
+    MOTION_PROMPTS,
+    augment_training_captions,
 )
 
 
 def prepare(report: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Augment training captions, fit train-only vocabulary, and audit coverage."""
+    """Augment train captions, fit train-only vocabulary, and report real coverage."""
     augmented, augmentation_summary = augment_training_captions(report)
     if augmented["official_validation"] != report["official_validation"]:
         raise RuntimeError("official validation records changed during augmentation")
     tokenizer = P5B4Tokenizer.from_training_examples(
         augmented["train"]["track_examples"]
     )
+
+    represented_labels = sorted(augmentation_summary["motion_label_counts"])
     prompt_coverage = {}
-    for prompt in CONTROLLED_PROMPTS:
+    for label in represented_labels:
+        prompt = MOTION_PROMPTS[label]
         unknown = tokenizer.unknown_tokens(prompt)
-        prompt_coverage[prompt] = {
+        prompt_coverage[label] = {
+            "prompt": prompt,
             "unknown_tokens": unknown,
             "unknown_token_count": len(unknown),
         }
         if unknown:
             raise RuntimeError(
-                f"controlled prompt is not covered by train-only vocabulary: {prompt!r}: {unknown}"
+                f"training-supported prompt has unknown tokens for {label}: {unknown}"
             )
+
+    unsupported_labels = sorted(set(ALL_MOTION_LABELS) - set(represented_labels))
     result = {
         "status": "P5B4_PROMPT_REPAIR_DATA_PREPARED",
         "training_performed": False,
@@ -51,12 +53,15 @@ def prepare(report: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
         "tokenizer": tokenizer.to_dict(),
         "tokenizer_vocab_size": tokenizer.vocab_size,
         "controlled_prompt_coverage": prompt_coverage,
+        "unsupported_motion_labels": unsupported_labels,
         "validation_records_unchanged": True,
         "validation_used_for_vocabulary": False,
         "tfds_test_split_accessed": False,
         "limitations": [
             "This prepares data and a candidate tokenizer only; it does not train or validate a model.",
-            "Zero unknown tokens on controlled prompts does not prove semantic prompt understanding.",
+            "Prompt coverage is checked only for motion classes represented in training data.",
+            "Missing movement classes are reported and are not fabricated from validation data.",
+            "Zero unknown tokens does not prove semantic prompt understanding.",
             "A separate bounded P5-B4 candidate training run requires explicit approval.",
         ],
     }

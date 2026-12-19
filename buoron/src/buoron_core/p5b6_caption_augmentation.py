@@ -23,6 +23,11 @@ _TEMPLATES = {
     "stationary": ("The object remains nearly still.", "The subject stays in almost the same position."),
 }
 
+# Canonical prompt for each class. Coverage is checked only for classes that
+# actually occur in the training split; absent classes are reported, not faked.
+MOTION_PROMPTS = {label: variants[0] for label, variants in _TEMPLATES.items()}
+ALL_MOTION_LABELS = tuple(_TEMPLATES)
+
 
 def classify_track_motion(path: list[list[float] | None], threshold: float = MOTION_THRESHOLD) -> str:
     """Classify coarse net direction using first/last visible normalized points."""
@@ -98,6 +103,7 @@ def augment_training_captions(report: dict[str, Any]) -> tuple[dict[str, Any], d
         "training_records_augmented": len(augmented["train"]["track_examples"]),
         "validation_records_augmented": 0,
         "motion_label_counts": dict(sorted(counts.items())),
+        "unsupported_motion_labels": sorted(set(ALL_MOTION_LABELS) - set(counts)),
         "threshold": MOTION_THRESHOLD,
         "tfds_test_split_accessed": False,
         "template_variants_per_training_record": 2,

@@ -39,7 +39,19 @@ jobs:
       - name: Install CPU PyTorch
         run: pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Install pinned MOVi-A data dependencies
-        run: pip install "tensorflow-cpu==2.16.1" "tensorflow-datasets==4.9.4" "numpy<2" pillow
+        run: pip install "tensorflow-cpu==2.16.1" "tensorflow-datasets==4.9.4" "tensorflow-metadata==1.15.0" "protobuf==4.25.9" "numpy<2" pillow
+      - name: Verify installed dependency compatibility
+        run: |
+          python - <<'PY'
+          import google.protobuf
+          import tensorflow_metadata
+          import tensorflow_datasets as tfds
+          print("protobuf", google.protobuf.__version__)
+          print("tensorflow-datasets", tfds.__version__)
+          print("tensorflow-metadata", tensorflow_metadata.__version__ if hasattr(tensorflow_metadata, "__version__") else "import-ok")
+          from google.protobuf import runtime_version
+          print("protobuf runtime_version import: OK")
+          PY
       - name: Compile preparation and audit scripts
         run: |
           python -m compileall -q buoron/scripts/smoke_p5b4_real_movi.py buoron/scripts/prepare_p5b4_prompt_repair.py buoron/src/buoron_core/p5b6_caption_augmentation.py
@@ -55,13 +67,23 @@ jobs:
           import json
           from pathlib import Path
           report=json.loads(Path("artifacts/p5b4_prompt_repair_preparation.json").read_text())
+          assert report["status"] == "P5B4_PROMPT_REPAIR_DATA_PREPARED"
           assert report["training_performed"] is False
           assert report["checkpoint_written"] is False
           assert report["validation_records_unchanged"] is True
           assert report["validation_used_for_vocabulary"] is False
           assert report["tfds_test_split_accessed"] is False
+          assert report["controlled_prompt_coverage"]
           assert all(v["unknown_token_count"] == 0 for v in report["controlled_prompt_coverage"].values())
-          print(json.dumps({"status":report["status"],"tokenizer_vocab_size":report["tokenizer_vocab_size"],"augmentation":report["augmentation"],"safeguards":"passed"},indent=2))
+          assert set(report["unsupported_motion_labels"]).isdisjoint(report["controlled_prompt_coverage"])
+          print(json.dumps({
+              "status": report["status"],
+              "tokenizer_vocab_size": report["tokenizer_vocab_size"],
+              "augmentation": report["augmentation"],
+              "supported_prompt_classes": sorted(report["controlled_prompt_coverage"]),
+              "unsupported_motion_labels": report["unsupported_motion_labels"],
+              "safeguards": "passed"
+          }, indent=2))
           PY
       - name: Upload research-only prepared data
         uses: actions/upload-artifact@v4
