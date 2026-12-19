@@ -85,8 +85,7 @@ jobs:
               "status": report["status"],
               "training_performed": report["training_performed"],
               "checkpoint_written": report["checkpoint_written"],
-              "train_examples": report["augmentation"]["train_examples"],
-              "validation_examples": report["augmentation"]["validation_examples"],
+              "augmentation_summary": report["augmentation"],
               "tokenizer_vocab_size": report["tokenizer_vocab_size"],
               "controlled_prompt_coverage": report["controlled_prompt_coverage"],
           }, indent=2))
