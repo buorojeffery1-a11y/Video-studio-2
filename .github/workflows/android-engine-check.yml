@@ -21,10 +21,15 @@ jobs:
       - name: Install shader compiler
         run: |
           sudo apt-get update
-          sudo apt-get install -y glslang-tools
+          sudo apt-get install -y glslang-tools libvulkan-dev spirv-headers
       - name: Install Android NDK and CMake
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" "cmake;3.22.1"
+      - name: Build pinned Wan ARM64 Vulkan engine
+        run: |
+          export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.2.12479018"
+          chmod +x scripts/build-wan-android.sh
+          scripts/build-wan-android.sh
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -38,5 +43,6 @@ jobs:
           path: |
             engine/android/app/build/outputs/apk/debug/app-debug.apk
             engine/android/studio/build/outputs/apk/debug/studio-debug.apk
+            engine/android/studio/src/main/jniLibs/arm64-v8a/libquartz-wan.so
           if-no-files-found: error
           retention-days: 7
