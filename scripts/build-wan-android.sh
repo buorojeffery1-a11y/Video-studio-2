@@ -12,6 +12,7 @@ readonly OUTPUT="$PROJECT_ROOT/engine/android/studio/src/main/jniLibs/arm64-v8a/
 command -v git >/dev/null
 command -v cmake >/dev/null
 command -v glslangValidator >/dev/null || { echo "Install glslang-tools first." >&2; exit 1; }
+command -v glslc >/dev/null || { echo "Install the glslc package (Vulkan shader compiler) first." >&2; exit 1; }
 test -f "$NDK_ROOT/build/cmake/android.toolchain.cmake" || { echo "Android NDK 27.2.12479018 not found at $NDK_ROOT" >&2; exit 1; }
 
 if [[ ! -d "$SOURCE_ROOT/.git" ]]; then
@@ -30,7 +31,9 @@ mkdir -p "$VULKAN_HPP_ROOT/vulkan"
 cp /usr/include/vulkan/*.hpp "$VULKAN_HPP_ROOT/vulkan/"
 if [[ -d /usr/include/spirv ]]; then cp -a /usr/include/spirv "$VULKAN_HPP_ROOT/"; fi
 
-cmake -S "$SOURCE_ROOT" -B "$BUILD_ROOT" \
+CMAKE_BIN="${ANDROID_HOME:-}/cmake/3.22.1/bin/cmake"
+if [[ ! -x "$CMAKE_BIN" ]]; then CMAKE_BIN="$(command -v cmake)"; fi
+"$CMAKE_BIN" -S "$SOURCE_ROOT" -B "$BUILD_ROOT" \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_TOOLCHAIN_FILE="$NDK_ROOT/build/cmake/android.toolchain.cmake" \
   -DANDROID_ABI=arm64-v8a \
@@ -43,7 +46,7 @@ cmake -S "$SOURCE_ROOT" -B "$BUILD_ROOT" \
   -DSD_WEBP=ON \
   -DSD_WEBM=ON
 
-cmake --build "$BUILD_ROOT" --target sd-cli --parallel "${BUILD_JOBS:-4}"
+"$CMAKE_BIN" --build "$BUILD_ROOT" --target sd-cli --parallel "${BUILD_JOBS:-4}"
 mkdir -p "$(dirname "$OUTPUT")"
 cp "$BUILD_ROOT/bin/sd-cli" "$OUTPUT"
 "$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded "$OUTPUT"

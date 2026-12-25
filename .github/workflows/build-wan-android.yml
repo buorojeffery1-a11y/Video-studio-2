@@ -20,7 +20,7 @@ jobs:
       - name: Install Vulkan build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build libvulkan-dev glslang-tools spirv-headers
+          sudo apt-get install -y cmake ninja-build libvulkan-dev glslang-tools glslc spirv-headers
       - name: Install Android NDK and CMake
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" "cmake;3.22.1"

@@ -21,7 +21,7 @@ jobs:
       - name: Install shader compiler
         run: |
           sudo apt-get update
-          sudo apt-get install -y glslang-tools libvulkan-dev spirv-headers
+          sudo apt-get install -y glslang-tools glslc libvulkan-dev spirv-headers
       - name: Install Android NDK and CMake
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" "cmake;3.22.1"

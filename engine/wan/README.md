@@ -14,7 +14,7 @@ The runner is an independent Android adapter written for this repository. The Sa
 
 ## Build the native engine
 
-Run from the repository root on Linux with Android NDK 27.2.12479018, CMake, Vulkan headers, glslang and SPIR-V headers installed:
+Run from the repository root on Linux with Android NDK 27.2.12479018, CMake, Vulkan headers, glslang, glslc and SPIR-V headers installed:
 
 ```bash
 chmod +x scripts/build-wan-android.sh
