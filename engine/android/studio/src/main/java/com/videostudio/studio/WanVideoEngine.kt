@@ -204,7 +204,7 @@ object WanVideoEngine {
                     val code = reader.read()
                     if (code < 0) break
                     val ch = code.toChar()
-                    if (ch == '\\r' || ch == '\\n') consumeLine()
+            if (ch == '\r' || ch == '\n') consumeLine()
                     else if (line.length < 2048) line.append(ch)
                 }
             }
