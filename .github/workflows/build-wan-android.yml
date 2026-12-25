@@ -1,0 +1,46 @@
+name: Build Wan Android Engine
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-wan-engine:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install Vulkan build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build libvulkan-dev glslang-tools spirv-headers
+      - name: Install Android NDK and CMake
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" "cmake;3.22.1"
+      - name: Build pinned ARM64 Wan engine
+        run: |
+          export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.2.12479018"
+          chmod +x scripts/build-wan-android.sh
+          scripts/build-wan-android.sh
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build Studio debug APK
+        run: gradle -p engine/android :studio:assembleDebug
+      - name: Upload native engine and APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-studio-wan-android-engine
+          path: |
+            engine/android/studio/src/main/jniLibs/arm64-v8a/libquartz-wan.so
+            engine/android/studio/build/outputs/apk/debug/studio-debug.apk
+          if-no-files-found: error
+          retention-days: 7

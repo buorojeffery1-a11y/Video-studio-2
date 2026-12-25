@@ -1,0 +1,13 @@
+{
+  "name": "stable-diffusion.cpp",
+  "repository": "https://github.com/leejet/stable-diffusion.cpp",
+  "commit": "e31a86ce9110b11a98bd5990c329093244c2d1e3",
+  "ggmlCommit": "eced84c86f8b012c752c016f7fe789adea168e1e",
+  "license": "MIT",
+  "androidAbi": "arm64-v8a",
+  "androidApi": 28,
+  "backend": "Vulkan",
+  "binaryName": "libquartz-wan.so",
+  "binaryIsExecutable": true,
+  "upstreamApplicationAdapter": "not copied; Saient repository has no root-level app-code licence"
+}

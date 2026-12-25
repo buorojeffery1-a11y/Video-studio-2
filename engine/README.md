@@ -1,24 +1,16 @@
 # Video Studio Engine
 
-This directory is the isolated development area for Video Studio's future standalone Android generation engine.
+This directory is the isolated development area for Video Studio's standalone Android generation engine.
 
-## Current milestone
+## Current milestones
 
-**Milestone 0: safe device capability discovery.** The Android app in `android/` is a small, offline diagnostic shell. It reports Android build information, memory availability, supported ABIs, OpenGL ES version and Vulkan features declared by the device. It does not create a GPU context, benchmark the GPU, download models, or generate video.
+- Device diagnostics and a lightweight native Studio shell are retained.
+- An experimental Wan2.1 text-to-video runner is integrated into the `:studio` Android app.
+- The native ARM64 Vulkan CLI is built from a pinned MIT-licensed upstream source by `scripts/build-wan-android.sh`; the compiled binary is a CI artifact, not a committed binary.
+- Model weights remain external and are imported explicitly by the user after checking their licence and storage requirements.
 
-## Architecture direction
+## Device compatibility
 
-- Keep the existing Next.js web application unchanged.
-- Build the native Android engine as a separate Android application/module.
-- Investigate a locally executing inference backend only after device compatibility is known.
-- Keep model weights out of Git; models must be downloaded separately only after licence, storage and hardware checks.
-- Treat Wan/other video diffusion models as experimental until they have been tested on the exact device.
+The integration uses the same general CPU/Vulkan split and disk-backed parameter strategy as the documented Saient Wan2.1 pipeline. It has not been proven on the OPPO CPH2321 / Dimensity 700 / Mali-G57 MC2. Vulkan initialisation alone does not prove that diffusion kernels produce correct results. Treat the engine as experimental until the target device passes inference correctness, memory and output-quality tests.
 
-## Safety and scope
-
-- No root access, bootloader changes, system-file modifications or background generation.
-- No paid APIs, automatic purchases or API keys in the Android app.
-- Do not attempt large model downloads or generation during the diagnostic milestone.
-- The diagnostic output is informational; advertised Vulkan features do not prove that a particular model/backend will run correctly or quickly.
-
-See [Android engine setup](android/README.md).
+See [Android engine setup](android/README.md) and [Wan engine integration](wan/README.md).

@@ -1,23 +1,19 @@
 # Video Studio — Android engine
 
-The Android project contains two separate applications:
+The Android project contains three applications: `:app` (read-only device/GPU diagnostics), `:studio` (the native Video Studio workspace), and `:buoron` (the separate motion-research test app).
 
-- `:app` — read-only device/GPU diagnostic app. It does not run AI models.
-- `:studio` — the first Video Studio app shell, designed to stay lightweight on Android 8.0+ devices and tested first on the OPPO CPH2321 / Android 12 target.
+## Studio app
 
-## Studio app, milestone 0.1.0
+The Studio app keeps its local media picker and existing frame-processing experiment. It now also includes an experimental local Wan2.1 text-to-video panel. The panel imports model files through Android's document picker, verifies file sizes and SHA-256, starts a native ARM64 CLI in a foreground service, reports parsed process progress, supports cancellation and previews a generated WebM when the device media player supports it.
 
-- Native Android home screen with a simple project entry point.
-- Uses Android's system document picker to select a local video. It does not request broad storage access and does not upload the selected file.
-- No AI model, API key, GPU workload, account sign-in, or Supabase connection is used in this milestone.
-- The New project action is a placeholder until the editing timeline is implemented.
+The Wan engine binary is not committed. Build it with `scripts/build-wan-android.sh` or run the `Build Wan Android Engine` workflow. Model weights are not bundled; see `engine/wan/README.md`.
 
 ## Build
 
-Open `engine/android/` in Android Studio, or use the GitHub Actions workflow `Android Engine Diagnostic APK` to build both APKs in the cloud. The Studio APK is at `studio/build/outputs/apk/debug/studio-debug.apk`.
+Open `engine/android/` in Android Studio, or use the existing Android workflow to build the diagnostic and Studio APKs. The Wan-specific workflow builds the pinned native engine first, then creates `studio-debug.apk`.
 
-Requirements: Android SDK Platform 35, JDK 17, Android Gradle Plugin 8.7.3, Gradle 8.9-compatible environment.
+Requirements: Android SDK Platform 35, JDK 17, Android Gradle Plugin 8.7.3, Gradle 8.9-compatible environment. The Wan executable currently targets `arm64-v8a` only.
 
-## Device compatibility approach
+## Device compatibility
 
-Keep the interface native and lightweight, use Android's Storage Access Framework for media selection, and avoid loading large media or AI models into memory. Video decoding/editing and any on-device inference will be added only after separate compatibility tests. The presence of Vulkan alone does not prove that a video-generation backend will run.
+The Wan configuration uses 416×240 output, 8 FPS, CPU text encoder/VAE, Vulkan diffusion, disk-backed parameters and tiled VAE decoding. The OPPO CPH2321 / Dimensity 700 / Mali-G57 MC2 target remains unverified. Do not assume the engine will run correctly simply because the Vulkan diagnostic succeeds.
