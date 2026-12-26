@@ -25,10 +25,15 @@ git -C "$SOURCE_ROOT" submodule update --init --recursive
 actual="$(git -C "$SOURCE_ROOT" rev-parse HEAD)"
 test "$actual" = "$EXPECTED_COMMIT" || { echo "Unexpected stable-diffusion.cpp commit: $actual" >&2; exit 1; }
 
-# ggml-vulkan needs the host Vulkan-Hpp and SPIR-V header files while the
-# Vulkan loader and C headers come from the Android NDK sysroot.
+# NDK r27 ships Vulkan C headers at VK_HEADER_VERSION 275. Keep Vulkan-Hpp
+# at the same Khronos release: a newer host wrapper (often 1.4.x) against
+# these Android 1.3.275 C headers causes missing Vk* type errors.
+readonly VULKAN_HEADERS_ROOT="$BUILD_ROOT/vulkan-headers"
+if [[ ! -d "$VULKAN_HEADERS_ROOT/.git" ]]; then
+  git clone --depth=1 --branch v1.3.275 https://github.com/KhronosGroup/Vulkan-Headers.git "$VULKAN_HEADERS_ROOT"
+fi
 mkdir -p "$VULKAN_HPP_ROOT/vulkan"
-cp /usr/include/vulkan/*.hpp "$VULKAN_HPP_ROOT/vulkan/"
+cp "$VULKAN_HEADERS_ROOT"/include/vulkan/*.hpp "$VULKAN_HPP_ROOT/vulkan/"
 if [[ -d /usr/include/spirv ]]; then cp -a /usr/include/spirv "$VULKAN_HPP_ROOT/"; fi
 
 CMAKE_BIN="${ANDROID_HOME:-}/cmake/3.22.1/bin/cmake"
